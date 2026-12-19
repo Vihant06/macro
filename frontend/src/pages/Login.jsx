@@ -1,7 +1,15 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, Link } from 'react-router-dom';
-import { useGoogleLogin } from '@react-oauth/google';
+
+function getLoginError(error, fallback) {
+  if (error.code === 'ECONNABORTED' || error.code === 'ERR_NETWORK' || error.name === 'TimeoutError' || error.name === 'AuthRetryableFetchError' || (error.status ?? error.response?.status) >= 500) {
+    return 'The sign-in service is unavailable. Please try again shortly.';
+  }
+
+  const message = error.response?.data?.message || error.message;
+  return (Array.isArray(message) ? message[0] : message) || fallback;
+}
 
 export default function Login() {
   const { login, loginWithGoogle } = useAuth();
@@ -19,29 +27,22 @@ export default function Login() {
       await login(email, password);
       navigate('/');
     } catch (err) {
-      const msg = err.response?.data?.message || 'Invalid credentials. Please try again.';
-      setError(Array.isArray(msg) ? msg[0] : msg);
+      setError(getLoginError(err, 'Invalid credentials. Please try again.'));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleGoogleLogin = useGoogleLogin({
-    onSuccess: async (tokenResponse) => {
-      setLoading(true);
-      setError('');
-      try {
-        await loginWithGoogle(tokenResponse.access_token);
-        navigate('/');
-      } catch (err) {
-        const msg = err.response?.data?.message || 'Google login failed. Please try again.';
-        setError(Array.isArray(msg) ? msg[0] : msg);
-      } finally {
-        setLoading(false);
-      }
-    },
-    onError: () => setError('Google login failed.')
-  });
+  const handleGoogleLogin = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      await loginWithGoogle();
+    } catch {
+      setError('Google sign-in is unavailable. You can sign in with email.');
+      setLoading(false);
+    }
+  };
 
   return (
     <div style={{ padding: '2rem', minHeight: '100vh', display: 'flex', flexDirection: 'column', justifyContent: 'center', maxWidth: '28rem', margin: '0 auto' }}>
@@ -109,7 +110,7 @@ export default function Login() {
           <div style={{ display: 'flex', justifyContent: 'center' }}>
             <button 
               type="button" 
-              onClick={() => handleGoogleLogin()}
+              onClick={handleGoogleLogin}
               className="btn-primary" 
               disabled={loading} 
               style={{ 

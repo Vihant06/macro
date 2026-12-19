@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { foodService, macroService } from '../services/macroService';
+import { foodService, getDailyMacros } from '../services/nutritionService';
 
 import { useDate } from '../context/DateContext';
 
@@ -65,8 +65,8 @@ function AddFoodModal({ mealType, selectedDate, onClose, onSaved }) {
           </div>
           
           <div>
-            <label className="font-inter font-semibold" style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: '#71717a', display: 'block', marginBottom: '0.375rem' }}>Serving Size (g)</label>
-            <input type="number" style={inputStyle} placeholder="150" value={form.servingSize} onChange={e => setForm(f => ({ ...f, servingSize: e.target.value }))} required min="0" />
+            <label className="font-inter font-semibold" style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: '#71717a', display: 'block', marginBottom: '0.375rem' }}>Servings</label>
+            <input type="number" style={inputStyle} placeholder="1" value={form.servingSize} onChange={e => setForm(f => ({ ...f, servingSize: e.target.value }))} required min="0.01" step="any" />
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
@@ -117,7 +117,7 @@ export default function Food() {
     try {
       const [entriesData, macroData] = await Promise.allSettled([
         foodService.getEntries(selectedDate),
-        macroService.getTodayTotals(selectedDate),
+        getDailyMacros(selectedDate),
       ]);
 
       if (entriesData.status === 'fulfilled') setEntries(entriesData.value);
@@ -212,7 +212,7 @@ export default function Food() {
                         <div>
                           <p className="font-inter font-medium" style={{ fontSize: '0.875rem' }}>{entry.foodName}</p>
                           <p className="font-inter" style={{ fontSize: '0.6875rem', color: '#a1a1aa' }}>
-                            {entry.servingSize}g • P:{entry.protein}g C:{entry.carbs}g F:{entry.fat}g
+                            {entry.servingSize} {entry.servingSize === 1 ? 'serving' : 'servings'} • P:{entry.protein}g C:{entry.carbs}g F:{entry.fat}g
                           </p>
                         </div>
                         <div className="flex items-center gap-3">

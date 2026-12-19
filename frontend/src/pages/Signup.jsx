@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, Link } from 'react-router-dom';
-import { useGoogleLogin } from '@react-oauth/google';
 
 export default function Signup() {
   const { signup, loginWithGoogle } = useAuth();
@@ -11,38 +10,34 @@ export default function Signup() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [confirmation, setConfirmation] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
     setError('');
     try {
-      await signup(name, email, password);
-      navigate('/');
+      const { session } = await signup(name, email, password);
+      if (session) navigate('/');
+      else setConfirmation(true);
     } catch (err) {
-      const msg = err.response?.data?.message || 'Signup failed. Please try again.';
+      const msg = err.message || 'Signup failed. Please try again.';
       setError(Array.isArray(msg) ? msg[0] : msg);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleGoogleLogin = useGoogleLogin({
-    onSuccess: async (tokenResponse) => {
-      setLoading(true);
-      setError('');
-      try {
-        await loginWithGoogle(tokenResponse.access_token);
-        navigate('/');
-      } catch (err) {
-        const msg = err.response?.data?.message || 'Google signup failed. Please try again.';
-        setError(Array.isArray(msg) ? msg[0] : msg);
-      } finally {
-        setLoading(false);
-      }
-    },
-    onError: () => setError('Google signup failed.')
-  });
+  const handleGoogleLogin = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      await loginWithGoogle();
+    } catch {
+      setError('Google sign-in is unavailable. You can sign in with email.');
+      setLoading(false);
+    }
+  };
 
   return (
     <div style={{ padding: '2rem', minHeight: '100vh', display: 'flex', flexDirection: 'column', justifyContent: 'center', maxWidth: '28rem', margin: '0 auto' }}>
@@ -102,6 +97,7 @@ export default function Signup() {
             />
           </div>
 
+          {confirmation && <p role="status">Check your email for a confirmation link.</p>}
           {error && (
             <div style={{ background: 'rgba(186,26,26,0.08)', border: '1px solid rgba(186,26,26,0.2)', borderRadius: '0.75rem', padding: '0.75rem 1rem' }}>
               <p className="font-inter" style={{ color: 'var(--error)', fontSize: '0.8125rem' }}>{error}</p>
@@ -127,7 +123,7 @@ export default function Signup() {
           <div style={{ display: 'flex', justifyContent: 'center' }}>
             <button 
               type="button" 
-              onClick={() => handleGoogleLogin()}
+              onClick={handleGoogleLogin}
               className="btn-primary" 
               disabled={loading} 
               style={{ 

@@ -1,30 +1,38 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { macroService, weightService } from '../services/macroService';
+import { getDailyMacros } from '../services/nutritionService';
+import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { useDate } from '../context/DateContext';
 
-const LOCAL_WEIGHTS_KEY = 'macro.weightLogs';
-
-const getStoredWeights = () => {
+const getStoredWeights = (key) => {
   try {
-    return JSON.parse(localStorage.getItem(LOCAL_WEIGHTS_KEY) || '[]');
+    return JSON.parse(localStorage.getItem(key) || '[]');
   } catch {
     return [];
   }
 };
 
-const storeWeightLog = (weight, date) => {
-  const existing = getStoredWeights().filter(w => w.date !== date);
+const storeWeightLog = (key, weight, date) => {
+  const existing = getStoredWeights(key).filter(w => w.date !== date);
   const updated = [...existing, { date, weight: parseFloat(weight) }].sort(
     (a, b) => new Date(a.date) - new Date(b.date)
   );
-  localStorage.setItem(LOCAL_WEIGHTS_KEY, JSON.stringify(updated));
+  localStorage.setItem(key, JSON.stringify(updated));
   return updated;
 };
+
+function weightTrendFor(history) {
+  if (!history.length) return null;
+  const currentWeight = history.at(-1).weight;
+  const change = Math.round((currentWeight - history[0].weight) * 10) / 10;
+  const trend = change < -0.3 ? 'losing' : change > 0.3 ? 'gaining' : 'stable';
+  return { history, currentWeight, change, trend };
+}
 
 export default function Dashboard() {
   const [macros, setMacros] = useState(null);
   const [weightTrend, setWeightTrend] = useState(null);
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [isLoggingWeight, setIsLoggingWeight] = useState(false);
   const [newWeight, setNewWeight] = useState('');
@@ -32,79 +40,31 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const { selectedDate } = useDate();
 
+  const { user } = useAuth();
+  const weightKey = `macro.weightLogs.${user.id}`;
+
   useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true);
-      try {
-        const [macroData, weightData] = await Promise.allSettled([
-          macroService.getTodayTotals(selectedDate),
-          weightService.getTrend(30),
-        ]);
-        
-        if (macroData.status === 'fulfilled') setMacros(macroData.value);
-        
-        let wt = null;
-        if (weightData.status === 'fulfilled' && weightData.value && weightData.value.history?.length > 0) {
-          wt = weightData.value;
-        } else {
-          // Check local stored weights fallback
-          const localLogs = getStoredWeights();
-          if (localLogs.length > 0) {
-            const weights = localLogs.map(l => l.weight);
-            const current = weights[weights.length - 1];
-            const start = weights[0];
-            const change = Math.round((current - start) * 10) / 10;
-            wt = {
-              currentWeight: current,
-              change,
-              trend: change < -0.3 ? 'losing' : change > 0.3 ? 'gaining' : 'stable',
-              history: localLogs,
-              dataPoints: localLogs.length
-            };
-          }
-        }
-        setWeightTrend(wt);
-      } catch (err) {
-        console.error('Dashboard fetch error:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
-  }, [selectedDate]);
+    setWeightTrend(weightTrendFor(getStoredWeights(weightKey)));
+  }, [weightKey]);
 
-  const handleLogWeight = async () => {
-    if (!newWeight) return;
-    const val = parseFloat(newWeight);
-    if (isNaN(val)) return;
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setMacros(null);
+    setError('');
+    getDailyMacros(selectedDate)
+      .then(data => { if (active) setMacros(data); })
+      .catch(() => { if (active) setError('Could not load your nutrition data. Refresh to try again.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [selectedDate, user.id]);
 
-    // Optimistically store locally
-    const updatedLocal = storeWeightLog(val, selectedDate);
-    const weights = updatedLocal.map(l => l.weight);
-    const current = weights[weights.length - 1];
-    const start = weights[0];
-    const change = Math.round((current - start) * 10) / 10;
-    const optimisticTrend = {
-      currentWeight: current,
-      change,
-      trend: change < -0.3 ? 'losing' : change > 0.3 ? 'gaining' : 'stable',
-      history: updatedLocal,
-      dataPoints: updatedLocal.length
-    };
-    setWeightTrend(optimisticTrend);
+  const handleLogWeight = () => {
+    const weight = Number(newWeight);
+    if (!Number.isFinite(weight) || weight <= 0) return;
+    setWeightTrend(weightTrendFor(storeWeightLog(weightKey, weight, selectedDate)));
     setIsLoggingWeight(false);
     setNewWeight('');
-
-    // Sync to backend if available
-    try {
-      await weightService.logWeight(val, selectedDate, null, '');
-      const serverData = await weightService.getTrend(30);
-      if (serverData && serverData.history?.length > 0) {
-        setWeightTrend(serverData);
-      }
-    } catch (err) {
-      console.warn('Backend weight log sync note:', err);
-    }
   };
 
   // Weight data & SVG geometry hooks (MUST be defined before any conditional return)
@@ -164,7 +124,9 @@ export default function Dashboard() {
     );
   }
 
-  // Defaults when there's no data yet (new user)
+  if (error) return <p role="alert">{error}</p>;
+
+  // Defaults when there is no data yet
   const goals = macros?.goals || { calories: 2000, protein: 150, carbs: 225, fat: 65 };
   const consumed = macros?.consumed || { calories: 0, protein: 0, carbs: 0, fat: 0 };
   const remaining = macros?.remaining || goals;
@@ -469,7 +431,7 @@ export default function Dashboard() {
                 </div>
                 <p className="font-manrope font-bold text-2xl">{macro.grams}g <span style={{ fontSize: '0.875rem', fontWeight: 500, color: '#a1a1aa' }}>/ {macro.goal}g</span></p>
                 <div style={{ height: '0.25rem', width: '100%', background: 'rgba(231,225,226,0.4)', borderRadius: '9999px', marginTop: '0.75rem' }}>
-                  <div style={{ height: '100%', background: macro.iconColor, width: `${Math.min((macro.grams / macro.goal) * 100, 100)}%`, borderRadius: '9999px', transition: 'width 0.8s ease-out' }} />
+                  <div style={{ height: '100%', background: macro.iconColor, width: `${macro.goal > 0 ? Math.min((macro.grams / macro.goal) * 100, 100) : 0}%`, borderRadius: '9999px', transition: 'width 0.8s ease-out' }} />
                 </div>
                 <p className="font-inter mt-1" style={{ fontSize: '0.75rem', color: '#71717a' }}>{cals} kcal • {pctOfTotal}%</p>
               </div>

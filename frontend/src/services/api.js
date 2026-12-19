@@ -4,6 +4,7 @@ const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
 const api = axios.create({
   baseURL: API_BASE,
+  timeout: 15000,
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
@@ -34,7 +35,11 @@ api.interceptors.response.use(
         const refreshToken = localStorage.getItem('refresh_token');
         if (!refreshToken) throw new Error('No refresh token');
 
-        const { data } = await axios.post(`${API_BASE}/auth/refresh`, { refreshToken });
+        const { data } = await axios.post(
+          `${API_BASE}/auth/refresh`,
+          { refreshToken },
+          { timeout: api.defaults.timeout },
+        );
         // Backend wraps in { success, data: { accessToken, refreshToken }, timestamp }
         const tokens = data.data;
         localStorage.setItem('access_token', tokens.accessToken);
