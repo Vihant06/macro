@@ -5,6 +5,7 @@ from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 from app.graph.state import (
     FitPilotState,
     MealPlanPreview,
+    TimedWorkout,
     ProfileUpdate,
     REQUIRED_FIELDS,
     get_missing_fields,
@@ -449,6 +450,37 @@ def invoke_specialist_safely(agent, prompt: str, specialist_name: str) -> str | 
     return None
 
 
+def render_timed_workout(plan: TimedWorkout, minutes: int) -> str:
+    def clock(seconds: int) -> str:
+        return f"{seconds // 60}:{seconds % 60:02d}"
+
+    total = minutes * 60
+    warmup = min(300, total // 5)
+    cooldown = min(300, total // 10)
+    duration, extra = divmod(total - warmup - cooldown, len(plan.exercises))
+    lines = [f"**0:00–{clock(warmup)} · Warm-up**\n{', '.join(plan.warmup)}"]
+    start = warmup
+    for index, exercise in enumerate(plan.exercises):
+        block = duration + int(index < extra)
+        sets = max(1, min(4, block // 70))
+        interval, buffer = divmod(block, sets)
+        work = min(40, interval // 2)
+        rest = interval - work
+        end = start + block
+        detail = (
+            f"{sets} sets. Aim for 8–10 controlled reps within {work} seconds, "
+            f"then rest for {rest} seconds per set. "
+            "Use the final rest for the transition. Stop the set when the timer ends."
+        )
+        if buffer:
+            detail += f" Transition buffer: {buffer} s."
+        lines.append(f"**{clock(start)}–{clock(end)} · {exercise.name}**\n{detail}\n{exercise.cue}")
+        start = end
+    lines.append(f"**{clock(start)}–{clock(total)} · Cooldown**\n{', '.join(plan.cooldown)}")
+    lines.append(f"**Progression** · {plan.progression}")
+    return "\n\n".join(lines)
+
+
 def run_workout_agent(state: FitPilotState, workout_agent, llm):
     profile = state.get("profile", {})
     request = get_latest_user_request(state["messages"])
@@ -480,7 +512,20 @@ Instructions:
 """
 
     answer = None
-    if not is_preview_request(request):
+    timed_request = re.search(r"\b(\d{2})\s*[- ]?\s*minutes?\b", workout_task, re.IGNORECASE)
+    if is_preview_request(request) and timed_request and 10 <= int(timed_request[1]) <= 90:
+        plan = llm.with_structured_output(TimedWorkout).invoke([
+            SystemMessage(content=(
+                "Select exercises for a time-boxed beginner workout. Honor the requested "
+                "exercise count, equipment and movement restrictions. For warmup and cooldown, "
+                "list only movement names. Give one form cue per exercise and a progression "
+                "tip that works with the same equipment and time. The app generates duration, "
+                "sets, reps and rest. Do not generate those values. Never advise training through pain."
+            )),
+            HumanMessage(content=prompt),
+        ])
+        answer = render_timed_workout(plan, int(timed_request[1]))
+    elif not is_preview_request(request):
         answer = invoke_specialist_safely(workout_agent, prompt, "Workout Agent")
     if not answer:
         answer = llm.invoke([
