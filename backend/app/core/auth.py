@@ -1,33 +1,36 @@
-from fastapi import Request, HTTPException, Security, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from jose import jwt, JWTError
+import requests
+from fastapi import HTTPException, Security
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
 from app.core.config import settings
 
 bearer = HTTPBearer(auto_error=False)
 
+
 def verify_jwt(
-    request: Request,
-    credentials: HTTPAuthorizationCredentials = Security(bearer)
+    credentials: HTTPAuthorizationCredentials | None = Security(bearer),
 ) -> str:
-    user_header = request.headers.get("x-user-id")
-    if user_header:
-        return user_header
-
     if not credentials:
-        if settings.supabase_test_email:
-            return "dev_test_user"
-        return "default_user"
+        raise HTTPException(status_code=401, detail="Sign in to continue.")
 
-    token = credentials.credentials
     try:
-        if settings.supabase_jwt_secret:
-            payload = jwt.decode(token, settings.supabase_jwt_secret, algorithms=["HS256"])
-        else:
-            payload = jwt.get_unverified_claims(token)
+        response = requests.get(
+            f"{settings.supabase_url.rstrip('/')}/auth/v1/user",
+            headers={
+                "apikey": settings.supabase_publishable_key,
+                "Authorization": f"Bearer {credentials.credentials}",
+            },
+            timeout=5,
+        )
+    except requests.RequestException:
+        raise HTTPException(status_code=503, detail="Sign-in verification is unavailable.")
 
-        user_id = payload.get("sub") or payload.get("user_id")
-        if not user_id:
-            return "default_user"
-        return str(user_id)
-    except JWTError:
-        return "default_user"
+    if response.status_code in (401, 403):
+        raise HTTPException(status_code=401, detail="Your session has expired.")
+    if not response.ok:
+        raise HTTPException(status_code=503, detail="Sign-in verification is unavailable.")
+
+    user_id = response.json().get("id")
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Your session has expired.")
+    return user_id

@@ -23,7 +23,7 @@ def chat_endpoint(
     body: ChatRequest,
     user_id: str = Depends(verify_jwt)
 ):
-    thread_id = body.thread_id or user_id
+    thread_id = f"{user_id}:{body.thread_id}" if body.thread_id else user_id
     graph = get_graph_for_user(user_id)
 
     result = graph.invoke(
@@ -51,7 +51,7 @@ def ai_coach_chat(
     Adapter endpoint matching the frontend AICoach service interface.
     Returns { success: True, data: { text: ... } } envelope.
     """
-    thread_id = body.thread_id or user_id
+    thread_id = f"{user_id}:{body.thread_id}" if body.thread_id else user_id
     graph = get_graph_for_user(user_id)
 
     result = graph.invoke(

@@ -169,13 +169,10 @@ export default function AICoach() {
       setGoals(gls);
 
       const name = prof?.name?.split(' ')[0] || user?.name?.split(' ')[0] || 'there';
-      const tdee = gls?.dailyCalories ? Math.round(gls.dailyCalories * 1.1) : 2800;
-      const cals = gls?.dailyCalories || 2000;
-
       setMessages([{
         id: 1,
         role: 'assistant',
-        text: `Hi ${name}! I've analyzed your energy expenditure for the last 7 days. Your TDEE is currently estimated at **${tdee} kcal**. You're targeting **${cals} kcal/day** to hit your goal. Would you like to adjust your goal or see a high-protein meal plan for tomorrow?`,
+        text: `Hi ${name}! What would you like help with today?`,
         time: now(),
       }]);
     });

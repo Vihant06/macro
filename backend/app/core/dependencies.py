@@ -5,6 +5,14 @@ from app.agents.factories import build_workout_agent, build_nutrition_agent
 from app.graph.workflow import build_graph
 
 def get_llm():
+    if settings.model_provider == "openrouter":
+        return ChatNVIDIA(
+            base_url="https://openrouter.ai/api/v1",
+            api_key=settings.openrouter_api_key,
+            model=settings.model_name,
+            temperature=settings.model_temperature,
+        )
+
     return ChatNVIDIA(
         model=settings.model_name,
         temperature=settings.model_temperature,

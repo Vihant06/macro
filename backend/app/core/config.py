@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     )
 
     nvidia_api_key: str = ""
+    openrouter_api_key: str = ""
     exa_api_key: str = ""
     tavily_api_key: str = ""
     firecrawl_api_key: str = ""
@@ -29,6 +30,7 @@ class Settings(BaseSettings):
     database_url: str = ""
     
     model_name: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
+    model_provider: str = "nvidia"
     model_temperature: float = 0.0
 
 settings = Settings()

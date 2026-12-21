@@ -148,7 +148,7 @@ export const userService = {
  */
 export const aiService = {
   async chat(message) {
-    const { data: envelope } = await api.post('/ai/chat', { message });
+    const { data: envelope } = await api.post('/ai/chat', { message }, { timeout: 90000 });
     return envelope.data;
   }
 };
