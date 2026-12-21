@@ -1,4 +1,6 @@
 from functools import lru_cache
+import logging
+import re
 import requests
 from fastapi import HTTPException
 from langchain_nvidia_ai_endpoints import ChatNVIDIA
@@ -9,6 +11,8 @@ from app.core.config import settings
 from app.agents.factories import build_workout_agent, build_nutrition_agent
 from app.graph.workflow import build_graph
 from app.graph.state import MealPlanPreview
+
+logger = logging.getLogger(__name__)
 
 def get_llm():
     if settings.model_provider == "openrouter":
@@ -50,6 +54,15 @@ def get_coach_models() -> tuple[BaseChatModel, ...]:
             max_completion_tokens=2048,
             timeout=12,
         ))
+    if settings.groq_api_key:
+        models.append(ChatNVIDIA(
+            base_url="https://api.groq.com/openai/v1",
+            api_key=settings.groq_api_key,
+            model="openai/gpt-oss-120b",
+            temperature=settings.model_temperature,
+            max_completion_tokens=2048,
+            timeout=12,
+        ))
     models.append(get_llm())
     return tuple(models)
 
@@ -68,8 +81,25 @@ class CoachModel:
         self.text = self._with_fallbacks(models)
 
     def _with_fallbacks(self, chains):
-        checked = [chain | RunnableLambda(require_model_output) for chain in chains]
+        checked = [
+            RunnableLambda(self._call_model(chain, model.model))
+            for chain, model in zip(chains, self.models)
+        ]
         return checked[0].with_fallbacks(checked[1:])
+
+    @staticmethod
+    def _call_model(chain, model_name):
+        def call(messages, config):
+            try:
+                return require_model_output(chain.invoke(messages, config=config))
+            except Exception as error:
+                status = re.match(r"\[(\d{3})\]", str(error))
+                logger.warning(
+                    "Coach model %s failed: %s",
+                    model_name, status[1] if status else type(error).__name__,
+                )
+                raise
+        return call
 
     def invoke(self, messages):
         return self.text.invoke(messages)
