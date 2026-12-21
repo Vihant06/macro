@@ -41,6 +41,15 @@ def is_workout_preview(request: str) -> bool:
     return bool(re.search(r"\b(?:workout|training session|exercise routine)\b", request, re.IGNORECASE)) and is_preview_request(request)
 
 
+def is_cooking_comparison(request: str) -> bool:
+    methods = re.findall(
+        r"\b(boil|steam|grill|roast|bak|poach|fry|fried|sauté)\w*",
+        request.lower(),
+    )
+    distinct = {"fry" if method == "fried" else method for method in methods}
+    return len(distinct) >= 2 and bool(re.search(r"\b(?:or|versus|vs|better|compare)\b", request, re.IGNORECASE))
+
+
 def normalize_profile_updates(updates: dict, user_message: str = "") -> dict:
     normalized = dict(updates)
 
@@ -210,6 +219,7 @@ def input_guardrail(state: FitPilotState, llm=None):
 
     if llm is not None and not (
         is_explicit_meal_preview(user_input) or is_workout_preview(user_input)
+        or is_cooking_comparison(user_input)
     ):
         allowed, reason = classify_fitpilot_scope(
             user_query=user_input,
@@ -252,6 +262,8 @@ def supervisor_router(state: FitPilotState, llm):
         r"\b(?:meal plan|nutrition|macros)\b", user_query, re.IGNORECASE
     ):
         return {"route": "workout"}
+    if is_cooking_comparison(user_query):
+        return {"route": "general", "missing_fields": []}
 
     pending_fields = state.get("missing_fields", [])
     previous_route = state.get("route")
@@ -284,8 +296,8 @@ def supervisor_router(state: FitPilotState, llm):
     agents.
 
     general:
-    Greetings and general fitness questions that don't require
-    either specialist.
+    Greetings, general fitness questions, and everyday nutrition explanations
+    or food comparisons that require neither personal calculations nor database lookups.
 
     Return ONLY one word:
     workout, nutrition, meal_preview, both, or general.
@@ -450,6 +462,43 @@ def invoke_specialist_safely(agent, prompt: str, specialist_name: str) -> str | 
     return None
 
 
+REVIEWED_EXERCISE_CUES = (
+    (
+        {"dumbbell chest press", "dumbbell chest press on floor", "floor dumbbell chest press",
+         "floor dumbbell bench press", "floor chest press", "dumbbell floor chest press",
+         "dumbbell floor press", "floor press"},
+        "Dumbbell floor press",
+        "Lie on your back with feet planted. Press the dumbbells toward the ceiling over your chest, "
+        "then lower until your upper arms gently touch the floor.",
+    ),
+    (
+        {"goblet squat", "dumbbell goblet squat", "goblet squat holding a dumbbell"},
+        "Goblet squat",
+        "Hold one dumbbell at your chest. Sit back and down, keeping your knees in line with your toes.",
+    ),
+    (
+        {"dumbbell row", "bent over row", "bent over dumbbell row", "dumbbell bent over row"},
+        "Bent-over dumbbell row",
+        "Hinge at your hips and keep your back neutral. Pull your elbows back toward your ribs without jerking.",
+    ),
+    (
+        {"single arm row", "single arm dumbbell row", "one arm dumbbell row", "one arm row"},
+        "Single-arm dumbbell row",
+        "Keep your torso steady and draw your elbow back toward your ribs. Alternate sides across sets.",
+    ),
+    (
+        {"dumbbell romanian deadlift", "romanian deadlift", "dumbbell rdl"},
+        "Dumbbell Romanian deadlift",
+        "Soften your knees and move your hips back, keeping the dumbbells close to your legs and your back neutral.",
+    ),
+    (
+        {"dumbbell deadlift", "conventional dumbbell deadlift", "dumbbell conventional deadlift"},
+        "Dumbbell deadlift",
+        "Bend at your hips and knees. Keep the weights close and lower only as far as you can keep your back neutral.",
+    ),
+)
+
+
 def render_timed_workout(plan: TimedWorkout, minutes: int) -> str:
     def clock(seconds: int) -> str:
         return f"{seconds // 60}:{seconds % 60:02d}"
@@ -474,7 +523,14 @@ def render_timed_workout(plan: TimedWorkout, minutes: int) -> str:
         )
         if buffer:
             detail += f" Transition buffer: {buffer} s."
-        lines.append(f"**{clock(start)}–{clock(end)} · {exercise.name}**\n{detail}\n{exercise.cue}")
+        name = exercise.strip()
+        normalized = re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
+        for aliases, canonical_name, cue in REVIEWED_EXERCISE_CUES:
+            if normalized in aliases:
+                name = canonical_name
+                detail += f"\n{cue}"
+                break
+        lines.append(f"**{clock(start)}–{clock(end)} · {name}**\n{detail}")
         start = end
     lines.append(f"**{clock(start)}–{clock(total)} · Cooldown**\n{', '.join(plan.cooldown)}")
     lines.append(f"**Progression** · {plan.progression}")
@@ -518,7 +574,7 @@ Instructions:
             SystemMessage(content=(
                 "Select exercises for a time-boxed beginner workout. Honor the requested "
                 "exercise count, equipment and movement restrictions. For warmup and cooldown, "
-                "list only movement names. Give one form cue per exercise and a progression "
+                "list only movement names. Return exercise names without technique instructions and a progression "
                 "tip that works with the same equipment and time. The app generates duration, "
                 "sets, reps and rest. Do not generate those values. Never advise training through pain."
             )),
@@ -574,17 +630,22 @@ Instructions:
 
 def general_response(state: FitPilotState, llm):
     user_query = state["messages"][-1].content
+    instructions = "You are FitPilot, a helpful fitness and nutrition assistant. Answer standalone questions directly."
+    if is_cooking_comparison(user_query):
+        instructions += (
+            " Answer in two or three sentences without tables or numeric estimates. "
+            "Compare cooking methods for the same food and portion. Qualify differences that depend on added oil, "
+            "breading, or ingredients. Avoid blanket health claims. Do not ask for a profile or calculate daily targets."
+        )
 
     response = llm.invoke([
-        SystemMessage(
-            content="You are FitPilot, a helpful fitness assistant. "
-                    "Answer general fitness questions clearly."
-        ),
+        SystemMessage(content=instructions),
         HumanMessage(content=user_query)
     ])
 
     return {
-        "messages": [AIMessage(content=response.content)]
+        "messages": [AIMessage(content=apply_privacy_guardrail(response.content))],
+        "missing_fields": [],
     }
 
 

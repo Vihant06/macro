@@ -46,14 +46,9 @@ class MealPlanPreview(BaseModel):
     note: str | None = None
 
 
-class WorkoutExercise(BaseModel):
-    name: str = Field(min_length=1)
-    cue: str = Field(min_length=1)
-
-
 class TimedWorkout(BaseModel):
     warmup: list[str] = Field(min_length=1, description="Warm-up movement names only")
-    exercises: list[WorkoutExercise] = Field(min_length=2, max_length=8)
+    exercises: list[str] = Field(min_length=2, max_length=8, description="Exercise names only")
     cooldown: list[str] = Field(min_length=1, description="Cooldown movement names only")
     progression: str = Field(min_length=1)
 
