@@ -499,7 +499,7 @@ REVIEWED_EXERCISE_CUES = (
 )
 
 
-def render_timed_workout(plan: TimedWorkout, minutes: int) -> str:
+def render_timed_workout(plan: TimedWorkout, minutes: int, *, fixed_weights: bool = False) -> str:
     def clock(seconds: int) -> str:
         return f"{seconds // 60}:{seconds % 60:02d}"
 
@@ -533,7 +533,14 @@ def render_timed_workout(plan: TimedWorkout, minutes: int) -> str:
         lines.append(f"**{clock(start)}–{clock(end)} · {name}**\n{detail}")
         start = end
     lines.append(f"**{clock(start)}–{clock(total)} · Cooldown**\n{', '.join(plan.cooldown)}")
-    lines.append(f"**Progression** · {plan.progression}")
+    progression = plan.progression
+    if fixed_weights:
+        progression = (
+            "Keep the same dumbbells. Once 8 reps feel controlled, gradually work up to 10 "
+            "within the same work interval. When 10 feels comfortable, try a slower lowering "
+            "phase and do fewer reps as needed. Keep the scheduled rests and transitions."
+        )
+    lines.append(f"**Progression** · {progression}")
     return "\n\n".join(lines)
 
 
@@ -580,7 +587,13 @@ Instructions:
             )),
             HumanMessage(content=prompt),
         ])
-        answer = render_timed_workout(plan, int(timed_request[1]))
+        fixed_weights = bool(re.search(
+            r"\b(?:(?:one|a single|1)\s+(?:fixed\s+)?pair|fixed[- ]weight|same (?:pair|dumbbells)"
+            r"|without (?:heavier|more) (?:weights?|dumbbells?))\b",
+            request,
+            re.IGNORECASE,
+        ))
+        answer = render_timed_workout(plan, int(timed_request[1]), fixed_weights=fixed_weights)
     elif not is_preview_request(request):
         answer = invoke_specialist_safely(workout_agent, prompt, "Workout Agent")
     if not answer:
