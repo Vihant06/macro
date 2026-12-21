@@ -154,13 +154,13 @@ def apply_fitness_nutrition_safety_guardrail(response: str, category: str) -> st
 
     elif category == "nutrition":
         calorie_matches = re.finditer(
-            r"\b(\d{2,4})\s*(?:kcal|calories)\s*"
+            r"(?<![\d,])(\d{1,3}(?:,\d{3})+|\d+)\s*(?:kcal|calories)\s*"
             r"(?:/day|per day|daily|a day)\b",
             text
         )
 
         for match in calorie_matches:
-            if int(match.group(1)) < 800:
+            if int(match.group(1).replace(",", "")) < 800:
                 unsafe = True
                 reason = "An extremely low daily calorie target was detected."
                 break
