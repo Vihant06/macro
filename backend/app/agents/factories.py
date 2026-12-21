@@ -1,7 +1,8 @@
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
     ToolCallLimitMiddleware,
-    ModelCallLimitMiddleware
+    ModelCallLimitMiddleware,
+    ModelFallbackMiddleware,
 )
 
 from app.tools.exercise_tools import (
@@ -55,15 +56,15 @@ workout_toolset = [
     research_fitness_science,
 ]
 
-def build_workout_agent(llm):
+def build_workout_agent(llm, *, fallbacks=()):
     return create_agent(
         model=llm,
         tools=workout_toolset,
         system_prompt=workout_system_prompt,
-        middleware=workout_middleware
+        middleware=[*workout_middleware, *([ModelFallbackMiddleware(*fallbacks)] if fallbacks else [])],
     )
 
-def build_nutrition_agent(llm, user_id: str):
+def build_nutrition_agent(llm, user_id: str, *, fallbacks=()):
     nutrition_tools = build_nutrition_tools(user_id)
     nutrition_toolset = [
         search_food,
@@ -76,5 +77,5 @@ def build_nutrition_agent(llm, user_id: str):
         model=llm,
         tools=nutrition_toolset,
         system_prompt=nutrition_system_prompt,
-        middleware=nutrition_middleware
+        middleware=[*nutrition_middleware, *([ModelFallbackMiddleware(*fallbacks)] if fallbacks else [])],
     )

@@ -32,6 +32,8 @@ class PlannedMeal(BaseModel):
     portions: str = Field(min_length=1, description="Foods and quantities for this meal")
     calories: int = Field(gt=0)
     protein_g: float = Field(ge=0)
+    carbs_g: float | None = Field(default=None, ge=0)
+    fat_g: float | None = Field(default=None, ge=0)
 
 
 class MealPlanDay(BaseModel):
@@ -41,6 +43,7 @@ class MealPlanDay(BaseModel):
 
 class MealPlanPreview(BaseModel):
     days: list[MealPlanDay] = Field(min_length=1)
+    note: str | None = None
 
 
 REQUIRED_FIELDS = {

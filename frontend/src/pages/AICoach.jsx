@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { userService, aiService } from '../services/macroService';
+import { aiService } from '../services/macroService';
 
 const QUICK_REPLIES = [
   { label: 'Adjust my calories', icon: 'tune' },
@@ -151,32 +151,17 @@ function ChatMessage({ message }) {
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function AICoach() {
   const { user } = useAuth();
-  const [profile, setProfile] = useState(null);
-  const [goals,   setGoals]   = useState(null);
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState(() => [{
+    id: 1,
+    role: 'assistant',
+    text: `Hi ${user?.name?.split(' ')[0] || 'there'}! What would you like help with today?`,
+    time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+  }]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const bottomRef = useRef(null);
 
   const now = () => new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
-
-  // Fetch user context once
-  useEffect(() => {
-    Promise.allSettled([userService.getProfile(), userService.getGoals()]).then(([p, g]) => {
-      const prof = p.status === 'fulfilled' ? p.value : null;
-      const gls  = g.status === 'fulfilled' ? g.value : null;
-      setProfile(prof);
-      setGoals(gls);
-
-      const name = prof?.name?.split(' ')[0] || user?.name?.split(' ')[0] || 'there';
-      setMessages([{
-        id: 1,
-        role: 'assistant',
-        text: `Hi ${name}! What would you like help with today?`,
-        time: now(),
-      }]);
-    });
-  }, []);
 
   // Auto-scroll to bottom
   useEffect(() => {

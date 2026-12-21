@@ -1,3 +1,4 @@
+import logging
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from langchain_core.messages import HumanMessage
@@ -6,6 +7,7 @@ from app.core.auth import verify_jwt
 from app.core.dependencies import get_graph_for_user
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 class ChatRequest(BaseModel):
     message: str = Field(..., description="User query or message")
@@ -18,18 +20,26 @@ class ChatResponse(BaseModel):
     profile: dict | None = None
     missing_fields: list[str] | None = None
 
+
+def run_chat(body: ChatRequest, user_id: str):
+    thread_id = f"{user_id}:{body.thread_id}" if body.thread_id else user_id
+    try:
+        return get_graph_for_user(user_id).invoke(
+            {"messages": [HumanMessage(content=body.message)]},
+            config={"configurable": {"thread_id": thread_id}},
+        )
+    except HTTPException:
+        raise
+    except Exception as error:
+        logger.warning("Coach request failed: %s", type(error).__name__)
+        raise HTTPException(status_code=503, detail="The Coach is temporarily unavailable. Please try again.") from None
+
 @router.post("/chat", response_model=ChatResponse)
 def chat_endpoint(
     body: ChatRequest,
     user_id: str = Depends(verify_jwt)
 ):
-    thread_id = f"{user_id}:{body.thread_id}" if body.thread_id else user_id
-    graph = get_graph_for_user(user_id)
-
-    result = graph.invoke(
-        {"messages": [HumanMessage(content=body.message)]},
-        config={"configurable": {"thread_id": thread_id}}
-    )
+    result = run_chat(body, user_id)
 
     last_message = result.get("messages", [])[-1]
     content = getattr(last_message, "content", str(last_message))
@@ -51,13 +61,7 @@ def ai_coach_chat(
     Adapter endpoint matching the frontend AICoach service interface.
     Returns { success: True, data: { text: ... } } envelope.
     """
-    thread_id = f"{user_id}:{body.thread_id}" if body.thread_id else user_id
-    graph = get_graph_for_user(user_id)
-
-    result = graph.invoke(
-        {"messages": [HumanMessage(content=body.message)]},
-        config={"configurable": {"thread_id": thread_id}}
-    )
+    result = run_chat(body, user_id)
 
     last_message = result.get("messages", [])[-1]
     content = getattr(last_message, "content", str(last_message))

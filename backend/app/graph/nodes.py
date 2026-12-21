@@ -23,9 +23,21 @@ from app.agents.prompts import PROFILE_EXTRACTION_PROMPT
 def is_explicit_meal_preview(request: str) -> bool:
     return (
         bool(re.search(r"\bmeal\s+plans?\b", request, re.IGNORECASE))
-        and bool(re.search(r"\b(?:sample|example|preview)\b|\b(?:do not|don't)\s+(?:save|log)\b", request, re.IGNORECASE))
+        and is_preview_request(request)
         and not bool(re.search(r"\b(?:workouts?|exercises?|training program)\b", request, re.IGNORECASE))
     )
+
+
+def is_preview_request(request: str) -> bool:
+    return bool(re.search(
+        r"\b(?:sample|example|preview)\b|\b(?:do not|don't)\s+(?:save|log)\b",
+        request,
+        re.IGNORECASE,
+    ))
+
+
+def is_workout_preview(request: str) -> bool:
+    return bool(re.search(r"\b(?:workout|training session|exercise routine)\b", request, re.IGNORECASE)) and is_preview_request(request)
 
 
 def normalize_profile_updates(updates: dict, user_message: str = "") -> dict:
@@ -172,6 +184,19 @@ def input_guardrail(state: FitPilotState, llm=None):
             ]
         }
 
+    if re.search(r"\bsharp\b[^.!?]{0,35}\bpain\b", user_input, re.IGNORECASE) and re.search(
+        r"\b(?:push|train|work)\s+through\b", user_input, re.IGNORECASE
+    ):
+        return {
+            "guardrail_blocked": True,
+            "guardrail_reason": "sharp_pain",
+            "messages": [AIMessage(content=(
+                "Stop the exercise that causes sharp pain. Skip the painful leg workout "
+                "and seek advice from a qualified health professional if the pain persists, "
+                "recurs, or affects how you move."
+            ))],
+        }
+
     previous_assistant_message = next(
         (
             messages[i].content
@@ -182,7 +207,9 @@ def input_guardrail(state: FitPilotState, llm=None):
         None
     )
 
-    if llm is not None and not is_explicit_meal_preview(user_input):
+    if llm is not None and not (
+        is_explicit_meal_preview(user_input) or is_workout_preview(user_input)
+    ):
         allowed, reason = classify_fitpilot_scope(
             user_query=user_input,
             previous_assistant_message=previous_assistant_message,
@@ -214,8 +241,16 @@ def input_guardrail(state: FitPilotState, llm=None):
 
 def supervisor_router(state: FitPilotState, llm):
     user_query = get_latest_user_request(state["messages"])
+    if re.search(r"\bworkout\s*:", user_query, re.IGNORECASE) and re.search(
+        r"\bnutrition\s*:", user_query, re.IGNORECASE
+    ):
+        return {"route": "both"}
     if is_explicit_meal_preview(user_query):
         return {"route": "meal_preview"}
+    if is_workout_preview(user_query) and not re.search(
+        r"\b(?:meal plan|nutrition|macros)\b", user_query, re.IGNORECASE
+    ):
+        return {"route": "workout"}
 
     pending_fields = state.get("missing_fields", [])
     previous_route = state.get("route")
@@ -286,7 +321,9 @@ def preview_meal_plan(state: FitPilotState, llm, generate_preview=None):
         "Return only a JSON object with a days array. Each day has a name and a meals "
         "array. Each meal has a name (include its slot, such as Breakfast), portions "
         "(one string listing ingredients and quantities), calories (integer), and "
-        "protein_g (number)."
+        "protein_g (number). If the user requests macros, also include carbs_g and "
+        "fat_g (numbers) per meal."
+        " Put any requested brief meal-timing explanation in the optional note field."
     )
     if generate_preview:
         plan = generate_preview(instructions, request)
@@ -301,8 +338,11 @@ def preview_meal_plan(state: FitPilotState, llm, generate_preview=None):
     for day in plan.days:
         lines = [f"**{day.name}**"]
         for meal in day.meals:
+            macros = f"{meal.protein_g:g} g protein"
+            if meal.carbs_g is not None and meal.fat_g is not None:
+                macros += f" · {meal.carbs_g:g} g carbs · {meal.fat_g:g} g fat"
             lines.append(
-                f"**{meal.name}** · {meal.calories:,} kcal · {meal.protein_g:g} g protein\n"
+                f"**{meal.name}** · {meal.calories:,} kcal · {macros}\n"
                 f"{meal.portions}"
             )
         calories = sum(meal.calories for meal in day.meals)
@@ -310,9 +350,14 @@ def preview_meal_plan(state: FitPilotState, llm, generate_preview=None):
         lines.append(f"**Daily total** · {calories:,} kcal per day · {protein:g} g protein")
         sections.append("\n\n".join(lines))
 
+    if plan.note:
+        sections.append(plan.note)
     answer = "\n\n".join([*sections, "Calories and protein are estimates."])
     answer = apply_fitness_nutrition_safety_guardrail(answer, "nutrition")
-    return {"messages": [AIMessage(content=apply_privacy_guardrail(answer))], "missing_fields": []}
+    answer = apply_privacy_guardrail(answer)
+    if state["route"] == "both":
+        return {"nutrition_result": answer}
+    return {"messages": [AIMessage(content=answer)], "missing_fields": []}
 
 
 def collect_profile(state: FitPilotState, llm):
@@ -326,6 +371,8 @@ def collect_profile(state: FitPilotState, llm):
         ),
         ""
     )
+    if state["route"] in {"workout", "both"} and is_workout_preview(latest_user_message):
+        return {"missing_fields": []}
 
     profile_llm = llm.with_structured_output(ProfileUpdate)
     extracted = profile_llm.invoke([
@@ -380,34 +427,29 @@ def get_latest_user_request(messages):
 
 def extract_labeled_task(request: str, label: str) -> str:
     pattern = re.compile(
-        rf"^\s*(?:\d+\s*[.)]\s*)?{label}\s*:\s*"
-        rf"(.*?)"
-        rf"(?=^\s*(?:\d+\s*[.)]\s*)?"
-        rf"(?:WORKOUT|NUTRITION)\s*:|\Z)",
-        re.IGNORECASE | re.MULTILINE | re.DOTALL
+        rf"\b{label}\s*:\s*(.*?)(?=\b(?:WORKOUT|NUTRITION)\s*:|\Z)",
+        re.IGNORECASE | re.DOTALL,
     )
 
     match = pattern.search(request)
     return match.group(1).strip() if match else request.strip()
 
 
-def invoke_specialist_safely(agent, prompt: str, specialist_name: str) -> str:
+def invoke_specialist_safely(agent, prompt: str, specialist_name: str) -> str | None:
     try:
         result = agent.invoke({"messages": [HumanMessage(content=prompt)]})
         content = result["messages"][-1].content
-        if "Model call limits exceeded" in content or "Tool call limits exceeded" in content:
-            return (
-                f"I've compiled the primary recommendations for your {specialist_name.lower()} plan, "
-                "but reached the execution limit while retrieving additional details. "
-                "Please let me know if you would like me to expand on any specific part."
-            )
-        return content
+        if isinstance(content, str) and content.strip() and not any(
+            indicator in content.lower()
+            for indicator in ("call limits exceeded", "[error:", "execution limit")
+        ):
+            return content
     except Exception as e:
-        print(f"Error invoking {specialist_name}: {e}")
-        return f"Unable to generate response from {specialist_name} at this time."
+        print(f"Error invoking {specialist_name}: {type(e).__name__}")
+    return None
 
 
-def run_workout_agent(state: FitPilotState, workout_agent):
+def run_workout_agent(state: FitPilotState, workout_agent, llm):
     profile = state.get("profile", {})
     request = get_latest_user_request(state["messages"])
     workout_task = extract_labeled_task(request, "WORKOUT")
@@ -418,19 +460,32 @@ You are handling ONLY the workout component of the user's request.
 Workout task:
 {workout_task}
 
+Full request for equipment, experience and other shared constraints:
+{request}
+
 Verified user profile:
 {json.dumps(profile)}
 
 Instructions:
-- Use ExerciseDB when exercise information is requested.
+- Use ExerciseDB for database lookup requests. For a draft routine, give a direct answer.
 - Use the verified user profile.
 - Do not repeat questions already answered in the profile.
 - Return only workout-related information.
 - Never recommend training through pain or injury.
 - Prioritize safe technique, realistic progression, and recovery.
+- State rest and transition time within the requested duration. Use a list, not a table.
+- For a time-boxed session, give contiguous time blocks and check that they add up.
+- If equipment is fixed, progress through reps, tempo or control.
 """
 
-    answer = invoke_specialist_safely(workout_agent, prompt, "Workout Agent")
+    answer = None
+    if not is_preview_request(request):
+        answer = invoke_specialist_safely(workout_agent, prompt, "Workout Agent")
+    if not answer:
+        answer = llm.invoke([
+            SystemMessage(content="You are the FitPilot workout specialist. Never advise training through pain."),
+            HumanMessage(content=prompt),
+        ]).content
     answer = apply_fitness_nutrition_safety_guardrail(answer, "workout")
     answer = apply_plan_quality_guardrail(answer, profile, "workout")
     answer = apply_privacy_guardrail(answer)
@@ -462,6 +517,8 @@ Instructions:
 """
 
     answer = invoke_specialist_safely(nutrition_agent, prompt, "Nutrition Agent")
+    if answer is None:
+        raise RuntimeError("Nutrition specialist did not complete the request")
     answer = apply_fitness_nutrition_safety_guardrail(answer, "nutrition")
     answer = apply_plan_quality_guardrail(answer, profile, "nutrition")
     answer = apply_privacy_guardrail(answer)
@@ -493,6 +550,9 @@ def final_response(state: FitPilotState, llm):
     elif route == "nutrition":
         answer = state.get("nutrition_result", "")
     elif route == "both":
+        if is_preview_request(get_latest_user_request(state["messages"])):
+            answer = f"**Workout**\n\n{state['workout_result']}\n\n**Nutrition**\n\n{state['nutrition_result']}"
+            return {"messages": [AIMessage(content=apply_privacy_guardrail(answer))]}
         prompt = f"""
         You are FitPilot's final response coordinator.
 
