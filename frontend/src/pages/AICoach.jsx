@@ -203,9 +203,9 @@ export default function AICoach() {
     } catch (error) {
       console.error('AI Chat error:', error);
       
-      const serverMsg = error.response?.data?.message;
+      const serverMsg = error.response?.data?.detail || error.response?.data?.message;
       const errorMessage = error.response?.status === 429
-        ? "You've reached your daily limit of 10 AI requests. See you tomorrow!"
+        ? "The AI Coach is busy. Please try again shortly."
         : serverMsg || "Sorry, I'm having trouble connecting to the AI Coach right now. Please try again later.";
         
       setMessages(prev => [...prev, {

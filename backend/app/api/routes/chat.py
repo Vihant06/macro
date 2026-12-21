@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from langchain_core.messages import HumanMessage
 
@@ -61,6 +61,8 @@ def ai_coach_chat(
 
     last_message = result.get("messages", [])[-1]
     content = getattr(last_message, "content", str(last_message))
+    if not isinstance(content, str) or not content.strip():
+        raise HTTPException(status_code=502, detail="The Coach did not return a reply. Please try again.")
 
     return {
         "success": True,

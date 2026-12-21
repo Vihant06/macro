@@ -11,6 +11,8 @@ def get_llm():
             api_key=settings.openrouter_api_key,
             model=settings.model_name,
             temperature=settings.model_temperature,
+            max_tokens=2048,
+            model_kwargs={"reasoning": {"enabled": False}},
         )
 
     return ChatNVIDIA(

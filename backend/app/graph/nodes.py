@@ -255,7 +255,7 @@ def supervisor_router(state: FitPilotState, llm):
     ])
 
     route = response.content.strip().lower()
-    route = route.strip("`.,:;").split()[0]
+    route = next(iter(route.strip("`.,:;").split()), "general")
 
     if route not in {"workout", "nutrition", "both", "general"}:
         route = "general"
