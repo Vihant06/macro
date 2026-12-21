@@ -146,7 +146,20 @@ export const userService = {
 /**
  * AI service — matches NestJS AiController
  */
+let coachWarmup;
+
 export const aiService = {
+  warmup() {
+    if (!coachWarmup) {
+      const baseUrl = api.defaults.baseURL.replace(/\/$/, '');
+      coachWarmup = fetch(`${baseUrl}/health`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(75000),
+      }).catch(() => {}).finally(() => { coachWarmup = undefined; });
+    }
+    return coachWarmup;
+  },
+
   async chat(message) {
     const { data: envelope } = await api.post('/ai/chat', { message }, { timeout: 90000 });
     return envelope.data;

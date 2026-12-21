@@ -160,8 +160,11 @@ export default function AICoach() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const bottomRef = useRef(null);
+  const sending = useRef(false);
 
   const now = () => new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+
+  useEffect(() => { void aiService.warmup(); }, []);
 
   // Auto-scroll to bottom
   useEffect(() => {
@@ -169,7 +172,8 @@ export default function AICoach() {
   }, [messages]);
 
   const sendMessage = async (text) => {
-    if (!text.trim()) return;
+    if (!text.trim() || sending.current) return;
+    sending.current = true;
     const userMsg = { id: Date.now(), role: 'user', text: text.trim(), time: now() };
     setMessages(prev => [...prev, userMsg]);
     setInput('');
@@ -200,6 +204,7 @@ export default function AICoach() {
         time: now(),
       }]);
     } finally {
+      sending.current = false;
       setLoading(false);
     }
   };

@@ -1,6 +1,4 @@
 from functools import lru_cache
-import logging
-import re
 import requests
 from fastapi import HTTPException
 from langchain_nvidia_ai_endpoints import ChatNVIDIA
@@ -8,11 +6,10 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableLambda
 from app.core.config import settings
+from app.core.model_availability import model_attempt, ModelCoolingDown
 from app.agents.factories import build_workout_agent, build_nutrition_agent
 from app.graph.workflow import build_graph
 from app.graph.state import MealPlanPreview
-
-logger = logging.getLogger(__name__)
 
 def get_llm():
     if settings.model_provider == "openrouter":
@@ -94,15 +91,8 @@ class CoachModel:
     @staticmethod
     def _call_model(chain, model_name):
         def call(messages, config):
-            try:
+            with model_attempt(model_name):
                 return require_model_output(chain.invoke(messages, config=config))
-            except Exception as error:
-                status = re.match(r"\[(\d{3})\]", str(error))
-                logger.warning(
-                    "Coach model %s failed: %s",
-                    model_name, status[1] if status else type(error).__name__,
-                )
-                raise
         return call
 
     def invoke(self, messages):
@@ -125,22 +115,17 @@ def generate_gemini_meal_preview(instructions: str, request: str) -> MealPlanPre
     }
     for model in ("gemini-3.5-flash-lite", "gemini-flash-lite-latest"):
         try:
-            response = requests.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                headers={"x-goog-api-key": settings.gemini_api_key},
-                json=payload,
-                timeout=(5, 20),
-            )
-        except (requests.Timeout, requests.ConnectionError):
-            continue
-        if response.status_code in {429, 500, 502, 503, 504}:
-            continue
-        if not response.ok:
-            break
-        try:
-            parts = response.json()["candidates"][0]["content"]["parts"]
-            return MealPlanPreview.model_validate_json("".join(part["text"] for part in parts))
-        except (IndexError, KeyError, TypeError, ValueError):
+            with model_attempt(model):
+                response = requests.post(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                    headers={"x-goog-api-key": settings.gemini_api_key},
+                    json=payload,
+                    timeout=(3, 15),
+                )
+                response.raise_for_status()
+                parts = response.json()["candidates"][0]["content"]["parts"]
+                return MealPlanPreview.model_validate_json("".join(part["text"] for part in parts))
+        except (ModelCoolingDown, requests.RequestException, IndexError, KeyError, TypeError, ValueError):
             continue
 
     raise HTTPException(status_code=503, detail="The meal planner is temporarily busy. Please try again.")

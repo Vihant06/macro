@@ -3,7 +3,9 @@ from langchain.agents.middleware import (
     ToolCallLimitMiddleware,
     ModelCallLimitMiddleware,
     ModelFallbackMiddleware,
+    wrap_model_call,
 )
+from app.core.model_availability import model_attempt
 
 from app.tools.exercise_tools import (
     search_exercises,
@@ -56,12 +58,19 @@ workout_toolset = [
     research_fitness_science,
 ]
 
+
+@wrap_model_call
+def skip_unavailable_model(request, handler):
+    with model_attempt(request.model.model):
+        return handler(request)
+
+
 def build_workout_agent(llm, *, fallbacks=()):
     return create_agent(
         model=llm,
         tools=workout_toolset,
         system_prompt=workout_system_prompt,
-        middleware=[*workout_middleware, *([ModelFallbackMiddleware(*fallbacks)] if fallbacks else [])],
+        middleware=[*workout_middleware, *([ModelFallbackMiddleware(*fallbacks)] if fallbacks else []), skip_unavailable_model],
     )
 
 def build_nutrition_agent(llm, user_id: str, *, fallbacks=()):
@@ -77,5 +86,5 @@ def build_nutrition_agent(llm, user_id: str, *, fallbacks=()):
         model=llm,
         tools=nutrition_toolset,
         system_prompt=nutrition_system_prompt,
-        middleware=[*nutrition_middleware, *([ModelFallbackMiddleware(*fallbacks)] if fallbacks else [])],
+        middleware=[*nutrition_middleware, *([ModelFallbackMiddleware(*fallbacks)] if fallbacks else []), skip_unavailable_model],
     )
