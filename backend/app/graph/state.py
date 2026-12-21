@@ -27,6 +27,22 @@ class ProfileUpdate(BaseModel):
     dietary_preference: str | None = None
 
 
+class PlannedMeal(BaseModel):
+    name: str = Field(min_length=1)
+    portions: str = Field(min_length=1, description="Foods and quantities for this meal")
+    calories: int = Field(gt=0)
+    protein_g: float = Field(ge=0)
+
+
+class MealPlanDay(BaseModel):
+    name: str = Field(min_length=1)
+    meals: list[PlannedMeal] = Field(min_length=1)
+
+
+class MealPlanPreview(BaseModel):
+    days: list[MealPlanDay] = Field(min_length=1)
+
+
 REQUIRED_FIELDS = {
     "workout": [
         "fitness_goal",

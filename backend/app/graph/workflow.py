@@ -10,6 +10,7 @@ from app.graph.nodes import (
     ask_missing_details,
     run_workout_agent,
     run_nutrition_agent,
+    preview_meal_plan,
     general_response,
     final_response,
 )
@@ -26,7 +27,7 @@ def _get_checkpointer():
             print(f"[Workflow] PostgresSaver connection error: {e}. Falling back to MemorySaver.")
     return MemorySaver()
 
-def build_graph(llm, workout_agent, nutrition_agent, checkpointer=None):
+def build_graph(llm, workout_agent, nutrition_agent, checkpointer=None, *, generate_preview=None):
     builder = StateGraph(FitPilotState)
 
     builder.add_node("input_guardrail", lambda s: input_guardrail(s, llm=llm))
@@ -35,6 +36,7 @@ def build_graph(llm, workout_agent, nutrition_agent, checkpointer=None):
     builder.add_node("ask_missing", ask_missing_details)
     builder.add_node("workout", lambda s: run_workout_agent(s, workout_agent=workout_agent))
     builder.add_node("nutrition", lambda s: run_nutrition_agent(s, nutrition_agent=nutrition_agent))
+    builder.add_node("meal_preview", lambda s: preview_meal_plan(s, llm, generate_preview))
     builder.add_node("general", lambda s: general_response(s, llm=llm))
     builder.add_node("final", lambda s: final_response(s, llm=llm))
 
@@ -51,9 +53,10 @@ def build_graph(llm, workout_agent, nutrition_agent, checkpointer=None):
 
     builder.add_conditional_edges(
         "supervisor",
-        lambda state: "general" if state.get("route") == "general" else "collect_profile",
+        lambda state: state["route"] if state["route"] in {"general", "meal_preview"} else "collect_profile",
         {
             "general": "general",
+            "meal_preview": "meal_preview",
             "collect_profile": "collect_profile"
         }
     )
@@ -81,6 +84,7 @@ def build_graph(llm, workout_agent, nutrition_agent, checkpointer=None):
     builder.add_edge("nutrition", "final")
     builder.add_edge("final", END)
     builder.add_edge("general", END)
+    builder.add_edge("meal_preview", END)
     builder.add_edge("ask_missing", END)
 
     cp = checkpointer or _get_checkpointer()

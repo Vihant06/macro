@@ -4,6 +4,7 @@ from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 
 from app.graph.state import (
     FitPilotState,
+    MealPlanPreview,
     ProfileUpdate,
     REQUIRED_FIELDS,
     get_missing_fields,
@@ -17,6 +18,14 @@ from app.graph.guardrails import (
     apply_privacy_guardrail,
 )
 from app.agents.prompts import PROFILE_EXTRACTION_PROMPT
+
+
+def is_explicit_meal_preview(request: str) -> bool:
+    return (
+        bool(re.search(r"\bmeal\s+plans?\b", request, re.IGNORECASE))
+        and bool(re.search(r"\b(?:sample|example|preview)\b|\b(?:do not|don't)\s+(?:save|log)\b", request, re.IGNORECASE))
+        and not bool(re.search(r"\b(?:workouts?|exercises?|training program)\b", request, re.IGNORECASE))
+    )
 
 
 def normalize_profile_updates(updates: dict, user_message: str = "") -> dict:
@@ -173,7 +182,7 @@ def input_guardrail(state: FitPilotState, llm=None):
         None
     )
 
-    if llm is not None:
+    if llm is not None and not is_explicit_meal_preview(user_input):
         allowed, reason = classify_fitpilot_scope(
             user_query=user_input,
             previous_assistant_message=previous_assistant_message,
@@ -204,20 +213,15 @@ def input_guardrail(state: FitPilotState, llm=None):
 
 
 def supervisor_router(state: FitPilotState, llm):
+    user_query = get_latest_user_request(state["messages"])
+    if is_explicit_meal_preview(user_query):
+        return {"route": "meal_preview"}
+
     pending_fields = state.get("missing_fields", [])
     previous_route = state.get("route")
 
     if pending_fields and previous_route in {"workout", "nutrition", "both"}:
         return {"route": previous_route}
-
-    user_query = next(
-        (
-            msg.content
-            for msg in reversed(state.get("messages", []))
-            if msg.type == "human"
-        ),
-        ""
-    )
 
     prompt = f"""
     You are the supervisor of FitPilot, a multi-agent fitness assistant.
@@ -232,7 +236,12 @@ def supervisor_router(state: FitPilotState, llm):
 
     nutrition:
     Food search, recipes, calories, macros, nutrition targets,
-    meal plans and food logging.
+    food logging, and plans that the user explicitly asks to save or verify
+    against a nutrition database.
+
+    meal_preview:
+    Drafting a meal plan for display in chat, including sample
+    plans, estimated nutrition, and requests that say not to save anything.
 
     both:
     Requests that genuinely require BOTH workout and nutrition
@@ -243,7 +252,7 @@ def supervisor_router(state: FitPilotState, llm):
     either specialist.
 
     Return ONLY one word:
-    workout, nutrition, both, or general.
+    workout, nutrition, meal_preview, both, or general.
 
     User request:
     {user_query}
@@ -257,10 +266,53 @@ def supervisor_router(state: FitPilotState, llm):
     route = response.content.strip().lower()
     route = next(iter(route.strip("`.,:;").split()), "general")
 
-    if route not in {"workout", "nutrition", "both", "general"}:
+    if route not in {"workout", "nutrition", "meal_preview", "both", "general"}:
         route = "general"
 
     return {"route": route}
+
+
+def preview_meal_plan(state: FitPilotState, llm, generate_preview=None):
+    request = get_latest_user_request(state["messages"])
+    instructions = (
+        "Draft a practical meal plan for the user to review. Honor their requested "
+        "number of days and meals, dietary restrictions, calorie target, and protein "
+        "minimum. Use ordinary foods and specific quantities. Give calories and grams "
+        "of protein for each complete meal as reasonable estimates. Before returning, "
+        "check that each day's meal estimates add up near the requested calorie target "
+        "and meet the requested protein minimum. If no target is given, give a sample "
+        "with estimates and avoid claiming it meets personalized needs. "
+        "Exclude all foods the user says to avoid, including ingredients and toppings. "
+        "Return only a JSON object with a days array. Each day has a name and a meals "
+        "array. Each meal has a name (include its slot, such as Breakfast), portions "
+        "(one string listing ingredients and quantities), calories (integer), and "
+        "protein_g (number)."
+    )
+    if generate_preview:
+        plan = generate_preview(instructions, request)
+    else:
+        response = llm.bind(response_format={"type": "json_object"}).invoke([
+            SystemMessage(content=instructions),
+            HumanMessage(content=request),
+        ])
+        plan = MealPlanPreview.model_validate_json(response.content)
+
+    sections = []
+    for day in plan.days:
+        lines = [f"**{day.name}**"]
+        for meal in day.meals:
+            lines.append(
+                f"**{meal.name}** · {meal.calories:,} kcal · {meal.protein_g:g} g protein\n"
+                f"{meal.portions}"
+            )
+        calories = sum(meal.calories for meal in day.meals)
+        protein = sum(meal.protein_g for meal in day.meals)
+        lines.append(f"**Daily total** · {calories:,} kcal per day · {protein:g} g protein")
+        sections.append("\n\n".join(lines))
+
+    answer = "\n\n".join([*sections, "Calories and protein are estimates."])
+    answer = apply_fitness_nutrition_safety_guardrail(answer, "nutrition")
+    return {"messages": [AIMessage(content=apply_privacy_guardrail(answer))], "missing_fields": []}
 
 
 def collect_profile(state: FitPilotState, llm):
