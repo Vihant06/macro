@@ -42,7 +42,8 @@ def get_coach_models() -> tuple[BaseChatModel, ...]:
             api_key=settings.groq_api_key,
             model="openai/gpt-oss-20b",
             temperature=settings.model_temperature,
-            max_completion_tokens=2048,
+            max_completion_tokens=4096,
+            model_kwargs={"reasoning_effort": "low"},
             timeout=12,
         ))
     if settings.gemini_api_key:
@@ -60,7 +61,8 @@ def get_coach_models() -> tuple[BaseChatModel, ...]:
             api_key=settings.groq_api_key,
             model="openai/gpt-oss-120b",
             temperature=settings.model_temperature,
-            max_completion_tokens=2048,
+            max_completion_tokens=4096,
+            model_kwargs={"reasoning_effort": "low"},
             timeout=12,
         ))
     models.append(get_llm())
@@ -72,6 +74,8 @@ def require_model_output(output):
         hasattr(output, "content") and (not output.content or not str(output.content).strip())
     ):
         raise ValueError("The provider returned an empty reply")
+    if getattr(output, "response_metadata", {}).get("finish_reason") == "length":
+        raise ValueError("The provider truncated its reply")
     return output
 
 

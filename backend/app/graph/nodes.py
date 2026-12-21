@@ -476,6 +476,7 @@ Instructions:
 - State rest and transition time within the requested duration. Use a list, not a table.
 - For a time-boxed session, give contiguous time blocks and check that they add up.
 - If equipment is fixed, progress through reps, tempo or control.
+- Include all requested exercises before optional detail. Keep each exercise to one concise bullet.
 """
 
     answer = None
