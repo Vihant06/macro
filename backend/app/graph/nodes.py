@@ -37,8 +37,21 @@ def is_preview_request(request: str) -> bool:
     ))
 
 
+def timed_workout_duration(request: str) -> int | None:
+    match = re.search(r"\b(\d{2})\s*[- ]?\s*minutes?\b", request, re.IGNORECASE)
+    return int(match[1]) if match and 10 <= int(match[1]) <= 90 else None
+
+
 def is_workout_preview(request: str) -> bool:
-    return bool(re.search(r"\b(?:workout|training session|exercise routine)\b", request, re.IGNORECASE)) and is_preview_request(request)
+    workout = re.search(r"\b(?:workout|training session|exercise routine)\b", request, re.IGNORECASE)
+    if workout and is_preview_request(request):
+        return True
+    if re.search(r"\b(?:log|record|save|completed|finished|lasted)\b", request, re.IGNORECASE):
+        return False
+    return timed_workout_duration(request) is not None and bool(re.search(
+        r"\b(?:give|suggest|design|create|plan|build|draft)\b[^.!?\n]*\b(?:workout|session|routine)\b",
+        request, re.IGNORECASE,
+    ))
 
 
 def is_cooking_comparison(request: str) -> bool:
@@ -77,6 +90,9 @@ def normalize_profile_updates(updates: dict, user_message: str = "") -> dict:
         value = re.sub(r"[_-]+", " ", value)
 
         goal_aliases = {
+            "general strength": "build_strength",
+            "build strength": "build_strength",
+            "get stronger": "build_strength",
             "muscle gain": "gain_muscle",
             "gain muscle": "gain_muscle",
             "build muscle": "gain_muscle",
@@ -114,6 +130,7 @@ def normalize_profile_updates(updates: dict, user_message: str = "") -> dict:
 
     if not normalized.get("fitness_goal"):
         goal_patterns = {
+            "build_strength": [r"\b(?:general strength|build strength|get stronger)\b"],
             "gain_muscle": [
                 r"\bmuscle gain\b", r"\bgain muscle\b", r"\bbuild muscle\b",
                 r"\bmuscle building\b", r"\bbulking\b"
@@ -575,8 +592,8 @@ Instructions:
 """
 
     answer = None
-    timed_request = re.search(r"\b(\d{2})\s*[- ]?\s*minutes?\b", workout_task, re.IGNORECASE)
-    if is_preview_request(request) and timed_request and 10 <= int(timed_request[1]) <= 90:
+    timed_minutes = timed_workout_duration(workout_task)
+    if is_workout_preview(request) and timed_minutes is not None:
         plan = llm.with_structured_output(TimedWorkout).invoke([
             SystemMessage(content=(
                 "Select exercises for a time-boxed beginner workout. Honor the requested "
@@ -593,8 +610,8 @@ Instructions:
             request,
             re.IGNORECASE,
         ))
-        answer = render_timed_workout(plan, int(timed_request[1]), fixed_weights=fixed_weights)
-    elif not is_preview_request(request):
+        answer = render_timed_workout(plan, timed_minutes, fixed_weights=fixed_weights)
+    elif not is_workout_preview(request):
         answer = invoke_specialist_safely(workout_agent, prompt, "Workout Agent")
     if not answer:
         answer = llm.invoke([

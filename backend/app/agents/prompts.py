@@ -90,7 +90,7 @@ Fields:
 5. activity_level: use one of:
    sedentary, light, moderate, active, very_active
 6. fitness_goal: use one of:
-   lose_weight, maintain, gain_muscle
+   lose_weight, maintain, gain_muscle, build_strength
 7. experience_level: beginner, intermediate, advanced
 8. training_days: integer
 9. equipment: list of strings
@@ -101,6 +101,7 @@ Normalize natural language:
 - lightly active -> light
 - very active -> very_active
 - muscle gain / build muscle -> gain_muscle
+- general strength / get stronger -> build_strength
 - weight loss / lose weight -> lose_weight
 - maintain weight -> maintain
 

@@ -16,13 +16,25 @@ from app.graph.guardrails import (
     apply_plan_quality_guardrail,
     apply_privacy_guardrail,
 )
-from app.graph.nodes import normalize_profile_updates, extract_labeled_task
+from app.graph.nodes import collect_profile, normalize_profile_updates, extract_labeled_task
+from langchain_core.messages import HumanMessage
 from app.graph.state import FitPilotState, get_missing_fields
 from app.graph.workflow import build_graph
 from app.agents.factories import build_workout_agent, build_nutrition_agent
 from app.core.dependencies import get_llm
 
 class TestFitPilotBackend(unittest.TestCase):
+    def test_single_timed_workout_needs_no_profile_intake(self):
+        requests = [
+            'Give me a 25-minute beginner full-body workout with one pair of dumbbells. Include a floor press cue and ways to progress without buying heavier weights.',
+            'My goal is general strength and I can train 3 days a week. Please give me just one 25-minute beginner session now, using one pair of fixed-weight dumbbells.',
+        ]
+        for request in requests:
+            with self.subTest(request=request):
+                state = {'route': 'workout', 'messages': [HumanMessage(content=request)]}
+                self.assertEqual(collect_profile(state, llm=None), {'missing_fields': []})
+        self.assertEqual(normalize_profile_updates({}, requests[1])['fitness_goal'], 'build_strength')
+
     @classmethod
     def setUpClass(cls):
         cls.client = TestClient(app)
