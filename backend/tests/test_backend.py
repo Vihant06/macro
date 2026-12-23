@@ -16,14 +16,27 @@ from app.graph.guardrails import (
     apply_plan_quality_guardrail,
     apply_privacy_guardrail,
 )
-from app.graph.nodes import collect_profile, normalize_profile_updates, extract_labeled_task
+from app.graph.nodes import collect_profile, normalize_profile_updates, extract_labeled_task, render_timed_workout
 from langchain_core.messages import HumanMessage
-from app.graph.state import FitPilotState, get_missing_fields
+from app.graph.state import FitPilotState, TimedWorkout, get_missing_fields
 from app.graph.workflow import build_graph
 from app.agents.factories import build_workout_agent, build_nutrition_agent
 from app.core.dependencies import get_llm
 
 class TestFitPilotBackend(unittest.TestCase):
+    def test_timed_workout_uses_floor_press_and_plank_hold(self):
+        plan = TimedWorkout(warmup=['Arm circles'], exercises=['Dumbbell bench press', 'Forearm plank'],
+                            cooldown=['Gentle stretching'], progression='Use heavier weights.')
+        reply = render_timed_workout(plan, 25, fixed_weights=True, floor_only=True)
+        press, plank = reply.split('\n\n')[1:3]
+        self.assertIn('Dumbbell floor press', press)
+        self.assertIn('upper arms gently touch the floor', press)
+        self.assertIn('Hold for up to 20 seconds', plank)
+        self.assertNotIn('reps', plank)
+        self.assertIn('25:00 · Cooldown', reply)
+        self.assertIn('Keep the same dumbbells', reply)
+        self.assertIn('Dumbbell bench press', render_timed_workout(plan, 25))
+
     def test_single_timed_workout_needs_no_profile_intake(self):
         requests = [
             'Give me a 25-minute beginner full-body workout with one pair of dumbbells. Include a floor press cue and ways to progress without buying heavier weights.',

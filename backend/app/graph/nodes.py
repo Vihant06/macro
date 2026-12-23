@@ -516,7 +516,9 @@ REVIEWED_EXERCISE_CUES = (
 )
 
 
-def render_timed_workout(plan: TimedWorkout, minutes: int, *, fixed_weights: bool = False) -> str:
+def render_timed_workout(
+    plan: TimedWorkout, minutes: int, *, fixed_weights: bool = False, floor_only: bool = False
+) -> str:
     def clock(seconds: int) -> str:
         return f"{seconds // 60}:{seconds % 60:02d}"
 
@@ -531,17 +533,25 @@ def render_timed_workout(plan: TimedWorkout, minutes: int, *, fixed_weights: boo
         sets = max(1, min(4, block // 70))
         interval, buffer = divmod(block, sets)
         work = min(40, interval // 2)
+        name = exercise.strip()
+        normalized = re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
+        if floor_only and re.search(r"\bbench\b.*\bpress\b|\bpress\b.*\bbench\b", normalized):
+            normalized = "dumbbell floor press"
+        hold = re.fullmatch(r"(?:(?:forearm|low|high|straight arm|side|modified|kneeling) )*plank(?: hold)?", normalized)
+        if hold:
+            work = min(work, 20)
         rest = interval - work
         end = start + block
+        effort = f"Hold for up to {work} seconds" if hold else f"Aim for 8–10 controlled reps within {work} seconds"
+        if hold and "side" in normalized.split():
+            effort = f"Hold for up to {work // 2} seconds per side"
         detail = (
-            f"{sets} sets. Aim for 8–10 controlled reps within {work} seconds, "
+            f"{sets} sets. {effort}, "
             f"then rest for {rest} seconds per set. "
             "Use the final rest for the transition. Stop the set when the timer ends."
         )
         if buffer:
             detail += f" Transition buffer: {buffer} s."
-        name = exercise.strip()
-        normalized = re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
         for aliases, canonical_name, cue in REVIEWED_EXERCISE_CUES:
             if normalized in aliases:
                 name = canonical_name
@@ -553,7 +563,7 @@ def render_timed_workout(plan: TimedWorkout, minutes: int, *, fixed_weights: boo
     progression = plan.progression
     if fixed_weights:
         progression = (
-            "Keep the same dumbbells. Once 8 reps feel controlled, gradually work up to 10 "
+            "Keep the same dumbbells. For rep-based exercises, once 8 reps feel controlled, gradually work up to 10 "
             "within the same work interval. When 10 feels comfortable, try a slower lowering "
             "phase and do fewer reps as needed. Keep the scheduled rests and transitions."
         )
@@ -594,13 +604,18 @@ Instructions:
     answer = None
     timed_minutes = timed_workout_duration(workout_task)
     if is_workout_preview(request) and timed_minutes is not None:
+        floor_only = bool(re.search(r"\bdumbbells?\b", request, re.IGNORECASE)) and not re.search(
+            r"\b(?:with|have|using|and)\s+(?:a\s+|an\s+|my\s+)?(?:adjustable\s+|flat\s+)?bench\b",
+            request, re.IGNORECASE,
+        )
         plan = llm.with_structured_output(TimedWorkout).invoke([
             SystemMessage(content=(
                 "Select exercises for a time-boxed beginner workout. Honor the requested "
                 "exercise count, equipment and movement restrictions. For warmup and cooldown, "
                 "list only movement names. Return exercise names without technique instructions and a progression "
                 "tip that works with the same equipment and time. The app generates duration, "
-                "sets, reps and rest. Do not generate those values. Never advise training through pain."
+                "sets, reps and rest. Do not generate those values. Never advise training through pain. "
+                + ("Use a dumbbell floor press for chest pressing. The user has no bench. " if floor_only else "")
             )),
             HumanMessage(content=prompt),
         ])
@@ -610,7 +625,7 @@ Instructions:
             request,
             re.IGNORECASE,
         ))
-        answer = render_timed_workout(plan, timed_minutes, fixed_weights=fixed_weights)
+        answer = render_timed_workout(plan, timed_minutes, fixed_weights=fixed_weights, floor_only=floor_only)
     elif not is_workout_preview(request):
         answer = invoke_specialist_safely(workout_agent, prompt, "Workout Agent")
     if not answer:
