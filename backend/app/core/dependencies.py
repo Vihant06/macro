@@ -132,7 +132,7 @@ def generate_gemini_meal_preview(instructions: str, request: str) -> MealPlanPre
 
 
 @lru_cache(maxsize=128)
-def get_graph_for_user(user_id: str):
+def get_graph_for_user(user_id: str, stored_history: bool = False):
     models = get_coach_models()
     primary, *fallbacks = models
     llm = CoachModel(models)
@@ -149,4 +149,7 @@ def get_graph_for_user(user_id: str):
             SystemMessage(content=instructions), HumanMessage(content=request),
         ])
 
-    return build_graph(llm, workout_agent, nutrition_agent, generate_preview=generate_preview)
+    return build_graph(
+        llm, workout_agent, nutrition_agent,
+        checkpointer=False if stored_history else None, generate_preview=generate_preview,
+    )

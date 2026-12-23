@@ -38,8 +38,8 @@ export default function Login() {
     setError('');
     try {
       await loginWithGoogle();
-    } catch {
-      setError('Google sign-in is unavailable. You can sign in with email.');
+    } catch (err) {
+      setError(err.message || 'Google sign-in is unavailable. You can sign in with email.');
       setLoading(false);
     }
   };

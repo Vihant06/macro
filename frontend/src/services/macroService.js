@@ -160,8 +160,8 @@ export const aiService = {
     return coachWarmup;
   },
 
-  async chat(message) {
-    const { data: envelope } = await api.post('/ai/chat', { message }, { timeout: 90000 });
+  async chat(message, conversationId) {
+    const { data: envelope } = await api.post('/ai/chat', { message, conversation_id: conversationId }, { timeout: 90000 });
     return envelope.data;
   }
 };

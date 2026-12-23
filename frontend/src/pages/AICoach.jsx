@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { aiService } from '../services/macroService';
+import { coachHistory } from '../services/coachHistory';
 
 const QUICK_REPLIES = [
   { label: 'Adjust my calories', icon: 'tune' },
@@ -151,12 +152,11 @@ function ChatMessage({ message }) {
 // ── Main Page ─────────────────────────────────────────────────────────────────
 export default function AICoach() {
   const { user } = useAuth();
-  const [messages, setMessages] = useState(() => [{
-    id: 1,
-    role: 'assistant',
-    text: `Hi ${user?.name?.split(' ')[0] || 'there'}! What would you like help with today?`,
-    time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
-  }]);
+  const [messages, setMessages] = useState([]);
+  const [conversations, setConversations] = useState([]);
+  const [conversationId, setConversationId] = useState('');
+  const [historyBusy, setHistoryBusy] = useState(true);
+  const [historyError, setHistoryError] = useState('');
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const bottomRef = useRef(null);
@@ -166,13 +166,48 @@ export default function AICoach() {
 
   useEffect(() => { void aiService.warmup(); }, []);
 
+  useEffect(() => {
+    let active = true;
+    const restore = async () => {
+      try {
+        const saved = await coachHistory.list();
+        const latest = saved[0]?.id || '';
+        const restored = latest ? await coachHistory.messages(latest) : [];
+        if (!active) return;
+        setConversations(saved);
+        setConversationId(latest);
+        setMessages(restored);
+      } catch {
+        if (active) setHistoryError('Could not load chat history. Refresh to try again.');
+      } finally {
+        if (active) setHistoryBusy(false);
+      }
+    };
+    void restore();
+    return () => { active = false; };
+  }, [user.id]);
+
+  const selectConversation = async (id) => {
+    setHistoryBusy(true);
+    setHistoryError('');
+    try {
+      setMessages(id ? await coachHistory.messages(id) : []);
+      setConversationId(id);
+      setInput('');
+    } catch {
+      setHistoryError('Could not open this conversation. Please try again.');
+    } finally {
+      setHistoryBusy(false);
+    }
+  };
+
   // Auto-scroll to bottom
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
   const sendMessage = async (text) => {
-    if (!text.trim() || sending.current) return;
+    if (!text.trim() || sending.current || historyBusy || historyError) return;
     sending.current = true;
     const userMsg = { id: Date.now(), role: 'user', text: text.trim(), time: now() };
     setMessages(prev => [...prev, userMsg]);
@@ -180,7 +215,18 @@ export default function AICoach() {
     setLoading(true);
 
     try {
-      const res = await aiService.chat(text);
+      let id = conversationId;
+      if (!id) {
+        const created = await coachHistory.create(user.id, text);
+        id = created.id;
+        setConversationId(id);
+        setConversations(current => [created, ...current]);
+      }
+      const res = await aiService.chat(text.trim(), id);
+      setConversations(current => {
+        const existing = current.find(item => item.id === id);
+        return existing ? [existing, ...current.filter(item => item.id !== id)] : current;
+      });
       const aiMsg = {
         id: Date.now() + 1,
         role: 'assistant',
@@ -212,12 +258,29 @@ export default function AICoach() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', position: 'relative' }}>
 
+      <div className="flex gap-2 mb-3 items-center">
+        <label htmlFor="coach-conversation" className="text-sm font-semibold">History</label>
+        <select id="coach-conversation" value={conversationId}
+          disabled={loading || historyBusy}
+          onChange={e => void selectConversation(e.target.value)}
+          className="min-w-0 flex-1 p-2 rounded-lg bg-white">
+          <option value="">New conversation</option>
+          {conversations.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+        </select>
+        <button className="btn-primary" disabled={loading || historyBusy}
+          onClick={() => void selectConversation('')}>New chat</button>
+      </div>
+      {historyError && <p role="alert">{historyError}</p>}
+      {historyBusy && <p role="status">Loading chat history…</p>}
       {/* Chat messages */}
       <div style={{
         flex: 1,
         overflowY: 'auto',
         paddingBottom: '8rem',
       }}>
+        {!historyBusy && !messages.length && <ChatMessage message={{
+          role: 'assistant', text: `Hi ${user?.name?.split(' ')[0] || 'there'}! What would you like help with today?`, time: now(),
+        }} />}
         {messages.map(msg => <ChatMessage key={msg.id} message={msg} />)}
 
         {/* Typing indicator */}
@@ -316,7 +379,7 @@ export default function AICoach() {
           {/* Send button */}
           <button
             onClick={() => sendMessage(input)}
-            disabled={!input.trim() || loading}
+            disabled={!input.trim() || loading || historyBusy || Boolean(historyError)}
             style={{
               width: '3rem', height: '3rem', minWidth: '3rem',
               borderRadius: '50%', border: 'none', cursor: 'pointer',

@@ -96,5 +96,5 @@ def build_graph(llm, workout_agent, nutrition_agent, checkpointer=None, *, gener
     )
     builder.add_edge("ask_missing", END)
 
-    cp = checkpointer or _get_checkpointer()
+    cp = _get_checkpointer() if checkpointer is None else checkpointer
     return builder.compile(checkpointer=cp)

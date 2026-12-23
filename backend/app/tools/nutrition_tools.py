@@ -1,3 +1,4 @@
+from app.tools.nutrition_math import estimate_daily_targets
 import os
 from datetime import date
 from typing import Any
@@ -336,149 +337,15 @@ def build_nutrition_tools(authenticated_user_id: str):
         Intended for adults. Sex must be male or female for
         the equation's coefficients.
         """
-        if age < 18:
-            raise ValueError("This calculator is intended for adults.")
-
-        if weight_kg <= 0 or height_cm <= 0:
-            raise ValueError("Weight and height must be positive.")
-
-        sex = str(sex).strip().lower()
-
-        activity_text = (
-            str(activity_level)
-            .strip()
-            .lower()
-            .replace("-", "_")
-            .replace(" ", "_")
-        )
-
-        activity_aliases = {
-            "sedentary": "sedentary",
-            "inactive": "sedentary",
-            "light": "light",
-            "lightly_active": "light",
-            "mildly_active": "light",
-            "moderate": "moderate",
-            "moderately_active": "moderate",
-            "moderate_activity": "moderate",
-            "active": "active",
-            "very_active": "very_active",
-            "highly_active": "very_active",
-            "extra_active": "very_active",
-            "extremely_active": "very_active",
-        }
-
-        activity_level = activity_aliases.get(
-            activity_text,
-            activity_text
-        )
-
-        goal_text = (
-            str(goal)
-            .strip()
-            .lower()
-            .replace("-", "_")
-            .replace(" ", "_")
-        )
-
-        goal_aliases = {
-            "gain_muscle": "gain_muscle",
-            "muscle_gain": "gain_muscle",
-            "muscle_building": "gain_muscle",
-            "build_muscle": "gain_muscle",
-            "bulking": "gain_muscle",
-            "lose_weight": "lose_weight",
-            "weight_loss": "lose_weight",
-            "fat_loss": "lose_weight",
-            "cutting": "lose_weight",
-            "maintain": "maintain",
-            "maintenance": "maintain",
-            "maintain_weight": "maintain",
-        }
-
-        goal = goal_aliases.get(goal_text, goal_text)
-
-        if sex not in ["male", "female"]:
-            raise ValueError("Sex must be male or female.")
-
-        activity_factors = {
-            "sedentary": 1.2,
-            "light": 1.375,
-            "moderate": 1.55,
-            "active": 1.725,
-            "very_active": 1.9
-        }
-
-        if activity_level not in activity_factors:
-            raise ValueError("Invalid activity level.")
-
-        if sex == "male":
-            bmr = (
-                10 * weight_kg
-                + 6.25 * height_cm
-                - 5 * age
-                + 5
-            )
-        else:
-            bmr = (
-                10 * weight_kg
-                + 6.25 * height_cm
-                - 5 * age
-                - 161
-            )
-
-        maintenance = bmr * activity_factors[activity_level]
-
-        goal_adjustments = {
-            "lose_weight": 0.85,
-            "maintain": 1.0,
-            "gain_muscle": 1.08
-        }
-
-        if goal not in goal_adjustments:
-            raise ValueError(
-                f"Invalid goal received: {goal!r}. Accepted values: {list(goal_adjustments.keys())}"
-            )
-
-        calories = maintenance * goal_adjustments[goal]
-        protein = weight_kg * 1.6
-        fat = weight_kg * 0.8
-        carbs = (calories - protein * 4 - fat * 9) / 4
-
-        if carbs < 0:
-            raise ValueError(
-                "The estimated calorie target is incompatible with these starting macro estimates."
-            )
-
-        if not target_date:
-            target_date = date.today().isoformat()
-
-        date.fromisoformat(target_date)
-
-        targets = {
-            "calories": round(calories),
-            "protein_g": round(protein, 2),
-            "carbs_g": round(carbs, 2),
-            "fat_g": round(fat, 2)
-        }
-
+        record = estimate_daily_targets(age, sex, weight_kg, height_cm, activity_level, goal, target_date)
         supabase.table("nutrition_targets").upsert(
-            {
-                "user_id": user_id,
-                "target_date": target_date,
-                **targets,
-                "bmr_calories": round(bmr),
-                "maintenance_calories": round(maintenance),
-                "goal": goal
-            },
-            on_conflict="user_id,target_date"
+            {"user_id": user_id, **record}, on_conflict="user_id,target_date"
         ).execute()
-
         return {
-            "date": target_date,
-            "bmr_calories": round(bmr),
-            "maintenance_calories": round(maintenance),
-            "daily_targets": targets,
+            "date": record["target_date"],
+            "bmr_calories": record["bmr_calories"],
+            "maintenance_calories": record["maintenance_calories"],
+            "daily_targets": {key: record[key] for key in ("calories", "protein_g", "carbs_g", "fat_g")},
             "saved_to_supabase": True,
             "note": "Estimates for general guidance, not medical prescriptions."
         }

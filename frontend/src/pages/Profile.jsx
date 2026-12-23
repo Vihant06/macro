@@ -1,105 +1,90 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { userService } from '../services/macroService';
+import { profileService, toGoals } from '../services/profileService';
 
 export default function Profile() {
-  const { user, logout, updateUser } = useAuth();
+  const { user, logout } = useAuth();
   const [profile, setProfile] = useState(null);
   const [goals, setGoals] = useState(null);
   const [loading, setLoading] = useState(true);
   const [editingGoals, setEditingGoals] = useState(false);
-  const [editingStats, setEditingStats] = useState(false);
   const [goalForm, setGoalForm] = useState({});
   const [statsForm, setStatsForm] = useState({});
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [status, setStatus] = useState('');
 
   useEffect(() => {
-    const fetchProfile = async () => {
+    let active = true;
+    const load = async () => {
       try {
-        const [profileData, goalsData] = await Promise.allSettled([
-          userService.getProfile(),
-          userService.getGoals(),
-        ]);
-        if (profileData.status === 'fulfilled') {
-          setProfile(profileData.value);
-          setStatsForm({
-            age: profileData.value.age || '',
-            height: profileData.value.height || '',
-            weight: profileData.value.weight || '',
-            bodyFat: profileData.value.bodyFat || '',
-            activityLevel: profileData.value.activityLevel || 'sedentary',
-            goal: profileData.value.goal || 'maintain',
-          });
-        }
-        if (goalsData.status === 'fulfilled') {
-          setGoals(goalsData.value);
-          setGoalForm(goalsData.value);
-        }
-      } catch (err) {
-        console.error('Profile error:', err);
+        const [saved, targets] = await Promise.all([profileService.getProfile(), profileService.getGoals()]);
+        if (!active) return;
+        setProfile(saved);
+        setStatsForm({
+          age: saved.age ?? '', sex: saved.sex ?? '', height: saved.height_cm ?? '',
+          weight: saved.weight_kg ?? '', bodyFat: saved.body_fat ?? '',
+          activityLevel: saved.activity_level ?? 'sedentary', goal: saved.fitness_goal ?? 'maintain',
+          dietaryPreference: saved.dietary_preference ?? '',
+        });
+        setGoals(targets);
+        setGoalForm(targets || {});
+      } catch {
+        if (active) setError('Could not load your profile. Refresh to try again.');
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
-    fetchProfile();
-  }, []);
+    void load();
+    return () => { active = false; };
+  }, [user.id]);
 
   const handleSaveGoals = async () => {
     setSaving(true);
+    setError('');
+    setStatus('');
     try {
-      const updated = await userService.updateGoals({
-        dailyCalories: Number(goalForm.dailyCalories),
-        proteinGrams: Number(goalForm.proteinGrams),
-        carbsGrams: Number(goalForm.carbsGrams),
-        fatGrams: Number(goalForm.fatGrams),
-      });
+      const fields = ['dailyCalories', 'proteinGrams', 'carbsGrams', 'fatGrams'];
+      if (fields.some(field => goalForm[field] == null || goalForm[field] === '' ||
+          !Number.isFinite(Number(goalForm[field])) || Number(goalForm[field]) < 0) ||
+          Number(goalForm.dailyCalories) <= 0) {
+        throw new Error('Enter calories greater than zero and nonnegative macro targets.');
+      }
+      const updated = await profileService.updateGoals(user.id, Object.fromEntries(
+        fields.map(field => [field, Number(goalForm[field])]),
+      ));
       setGoals(updated);
+      setGoalForm(updated);
       setEditingGoals(false);
+      setStatus('Macro targets saved.');
     } catch (err) {
-      console.error('Save goals error:', err);
+      setError(err.message || 'Could not save macro targets.');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleCalculateMacros = async () => {
+  const saveStats = async (recalculate) => {
     setSaving(true);
+    setError('');
+    setStatus('');
     try {
-      const activityMap = {
-        'sedentary': 1,
-        'lightly_active': 2,
-        'moderately_active': 3,
-        'very_active': 4,
-        'extremely_active': 5
-      };
-      
-      const goalMap = {
-        'lose_weight': -1,
-        'maintain': 0,
-        'gain_muscle': 1
-      };
-
-      const result = await userService.calculateGoals({
-        age: Number(statsForm.age),
-        weight: Number(statsForm.weight),
-        height: Number(statsForm.height),
-        bodyFat: Number(statsForm.bodyFat),
-        activityLevel: activityMap[statsForm.activityLevel] || 1,
-        goal: goalMap[statsForm.goal] || 0
+      const number = (value) => value === '' || value == null ? null : Number(value);
+      const result = await profileService.save({
+        age: number(statsForm.age), sex: statsForm.sex || null,
+        height_cm: number(statsForm.height), weight_kg: number(statsForm.weight),
+        body_fat: number(statsForm.bodyFat),
+        activity_level: statsForm.activityLevel || 'sedentary', fitness_goal: statsForm.goal || 'maintain',
+        dietary_preference: statsForm.dietaryPreference?.trim() || null, recalculate,
       });
-      
-      // Update both profile and goals from the backend recalculation
-      const [updatedProfile, updatedGoals] = await Promise.all([
-        userService.getProfile(),
-        userService.getGoals(),
-      ]);
-      
-      setProfile(updatedProfile);
-      setGoals(updatedGoals);
-      setGoalForm(updatedGoals);
-      setEditingStats(false);
+      if (result.targets) {
+        setGoals(toGoals(result.targets));
+        setGoalForm(toGoals(result.targets));
+      }
+      setStatus(recalculate ? 'Profile and macro targets saved.' : 'Profile saved.');
     } catch (err) {
-      console.error('Calculate macros error:', err);
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : detail?.[0]?.msg || 'Could not save your profile.');
     } finally {
       setSaving(false);
     }
@@ -121,7 +106,7 @@ export default function Profile() {
     );
   }
 
-  const userName = profile?.name || user?.name || 'User';
+  const userName = profile?.display_name || user?.name || 'User';
   const userEmail = profile?.email || user?.email || '';
 
   const inputStyle = { padding: '0.75rem 0.875rem', border: '1px solid var(--outline-variant)', borderRadius: '0.75rem', outline: 'none', background: 'rgba(255,255,255,0.6)', fontSize: '0.9375rem', width: '100%' };
@@ -141,6 +126,9 @@ export default function Profile() {
         </div>
       </div>
 
+      {error && <p role="alert">{error}</p>}
+      {status && <p role="status">{status}</p>}
+
       {/* Macro Calculator & Stats */}
       <div className="glass-card rounded-custom shadow-premium" style={{ padding: '1.5rem' }}>
         <div className="flex justify-between items-center mb-6">
@@ -149,7 +137,7 @@ export default function Profile() {
             <p className="font-inter" style={{ fontSize: '0.75rem', color: '#71717a' }}>Update your stats to recalculate your targets</p>
           </div>
           <button 
-            onClick={handleCalculateMacros}
+            onClick={() => saveStats(true)}
             style={{ 
               background: 'var(--primary)', 
               color: 'white', 
@@ -163,7 +151,7 @@ export default function Profile() {
               transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
               boxShadow: '0 4px 12px rgba(var(--primary-rgb), 0.2)'
             }}
-            disabled={saving}
+            disabled={saving || profile === null}
           >
             {saving ? 'Recalculating...' : 'Recalculate Macros'}
           </button>
@@ -219,10 +207,10 @@ export default function Profile() {
               onChange={(e) => setStatsForm(f => ({ ...f, activityLevel: e.target.value }))}
             >
               <option value="sedentary">Poor / Sedentary (Office, little exercise)</option>
-              <option value="lightly_active">Lightly Active (1-3 days/week exercise)</option>
-              <option value="moderately_active">Moderately Active (3-5 days/week exercise)</option>
-              <option value="very_active">Active (6-7 days/week exercise)</option>
-              <option value="extremely_active">Extreme (Physical job & heavy training)</option>
+              <option value="light">Lightly Active (1-3 days/week exercise)</option>
+              <option value="moderate">Moderately Active (3-5 days/week exercise)</option>
+              <option value="active">Active (6-7 days/week exercise)</option>
+              <option value="very_active">Extreme (Physical job & heavy training)</option>
             </select>
           </div>
 
@@ -233,12 +221,29 @@ export default function Profile() {
               value={statsForm.goal || 'maintain'}
               onChange={(e) => setStatsForm(f => ({ ...f, goal: e.target.value }))}
             >
-              <option value="lose_weight">Lose Weight (-500 kcal)</option>
+              <option value="lose_weight">Lose Weight</option>
               <option value="maintain">Maintain Weight</option>
-              <option value="gain_muscle">Gain Muscle (+300 kcal)</option>
+              <option value="gain_muscle">Gain Muscle</option>
             </select>
           </div>
+          <label>
+            <span className="font-inter text-sm">Sex for calorie calculation</span>
+            <select style={inputStyle} value={statsForm.sex || ''}
+              onChange={e => setStatsForm(f => ({ ...f, sex: e.target.value }))}>
+              <option value="">Select if calculating macros</option>
+              <option value="female">Female</option>
+              <option value="male">Male</option>
+            </select>
+          </label>
+          <label>
+            <span className="font-inter text-sm">Dietary preferences</span>
+            <input style={inputStyle} value={statsForm.dietaryPreference || ''} maxLength={250}
+              placeholder="e.g. No restrictions"
+              onChange={e => setStatsForm(f => ({ ...f, dietaryPreference: e.target.value }))} />
+          </label>
         </div>
+        <button className="btn-primary mt-4" onClick={() => saveStats(false)}
+          disabled={saving || profile === null}>Save profile</button>
       </div>
 
 
@@ -252,7 +257,7 @@ export default function Profile() {
           <button 
             onClick={() => editingGoals ? handleSaveGoals() : setEditingGoals(true)}
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--primary)', fontWeight: 600, fontSize: '0.875rem' }}
-            disabled={saving}
+            disabled={saving || profile === null}
           >
             {saving ? 'Saving...' : editingGoals ? 'Save Manual' : 'Override Manual'}
           </button>
