@@ -167,7 +167,7 @@ export default function AICoach() {
   const historyToggleRef = useRef(null);
   const historyCloseRef = useRef(null);
   const restoreHistoryFocus = useRef(false);
-  const bottomRef = useRef(null);
+  const messagesRef = useRef(null);
   const sending = useRef(false);
 
   const now = () => new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
@@ -233,8 +233,9 @@ export default function AICoach() {
 
   // Auto-scroll to bottom
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+    const thread = messagesRef.current;
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  }, [messages, loading]);
 
   const sendMessage = async (text) => {
     if (!text.trim() || sending.current || historyBusy || historyError) return;
@@ -332,7 +333,7 @@ export default function AICoach() {
         {historyError && <p role="alert">{historyError}</p>}
         {historyBusy && <p role="status">Loading chat history…</p>}
         {/* Chat messages */}
-        <div className="coach-messages">
+        <div className="coach-messages" ref={messagesRef}>
           {!historyBusy && !messages.length && <ChatMessage message={{
             role: 'assistant', text: `Hi ${user?.name?.split(' ')[0] || 'there'}! What would you like help with today?`, time: now(),
           }} />}
@@ -366,7 +367,6 @@ export default function AICoach() {
               </div>
             </div>
           )}
-          <div ref={bottomRef} />
         </div>
 
         <div className="coach-composer">
