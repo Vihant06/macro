@@ -1,14 +1,16 @@
-.app-container--coach { max-width: 1440px; padding: 5rem 1rem 0; }
+.coach-page { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100dvh; }
+.coach-page > header, .coach-page > nav { position: relative !important; }
+.coach-page > nav > a { padding-inline: clamp(.2rem, 2vw, 1rem) !important; }
+.coach-page > .app-container--coach { min-width: 0; min-height: 0; max-width: none; margin: 0; padding: 0; }
 
 .coach-layout {
   display: flex;
   position: relative;
-  height: calc(100dvh - 10rem);
+  height: 100%;
   min-height: 0;
   overflow: hidden;
   background: #fff8f9;
   border: 1px solid #efdee0;
-  border-radius: 1.2rem;
 }
 
 .coach-history {
@@ -56,7 +58,6 @@
 .coach-backdrop { display: none; }
 
 @media (max-width: 720px) {
-  .app-container--coach { padding-inline: .35rem; }
   .coach-history { position: absolute; z-index: 2; inset: 0 auto 0 0; width: min(17rem, 86%); box-shadow: 6px 0 22px #41233226; }
   .coach-backdrop { display: block; position: absolute; z-index: 1; inset: 0; background: #34212958; }
 }

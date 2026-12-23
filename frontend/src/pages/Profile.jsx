@@ -157,7 +157,7 @@ export default function Profile() {
           </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '1.25rem' }}>
+        <div className="macro-profile-grid">
           <div>
             <label className="font-inter font-semibold" style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: '#a1a1aa', display: 'block', marginBottom: '0.375rem' }}>Age</label>
             <input 
@@ -199,7 +199,7 @@ export default function Profile() {
             />
           </div>
           
-          <div style={{ gridColumn: 'span 2' }}>
+          <div className="macro-profile-wide">
             <label className="font-inter font-semibold" style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: '#a1a1aa', display: 'block', marginBottom: '0.375rem' }}>Activity Level</label>
             <select 
               style={{ ...inputStyle, appearance: 'auto' }}
@@ -214,7 +214,7 @@ export default function Profile() {
             </select>
           </div>
 
-          <div style={{ gridColumn: 'span 2' }}>
+          <div className="macro-profile-wide">
             <label className="font-inter font-semibold" style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: '#a1a1aa', display: 'block', marginBottom: '0.375rem' }}>Goal</label>
             <select 
               style={{ ...inputStyle, appearance: 'auto' }}
@@ -226,17 +226,17 @@ export default function Profile() {
               <option value="gain_muscle">Gain Muscle</option>
             </select>
           </div>
-          <label>
-            <span className="font-inter text-sm">Sex for calorie calculation</span>
-            <select style={inputStyle} value={statsForm.sex || ''}
+          <label className="macro-profile-wide">
+            <span className="font-inter font-semibold" style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: '#a1a1aa', display: 'block', marginBottom: '0.375rem' }}>Sex for calorie calculation</span>
+            <select style={{ ...inputStyle, appearance: 'auto' }} value={statsForm.sex || ''}
               onChange={e => setStatsForm(f => ({ ...f, sex: e.target.value }))}>
               <option value="">Select if calculating macros</option>
               <option value="female">Female</option>
               <option value="male">Male</option>
             </select>
           </label>
-          <label>
-            <span className="font-inter text-sm">Dietary preferences</span>
+          <label className="macro-profile-wide">
+            <span className="font-inter font-semibold" style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: '#a1a1aa', display: 'block', marginBottom: '0.375rem' }}>Dietary preferences</span>
             <input style={inputStyle} value={statsForm.dietaryPreference || ''} maxLength={250}
               placeholder="e.g. No restrictions"
               onChange={e => setStatsForm(f => ({ ...f, dietaryPreference: e.target.value }))} />

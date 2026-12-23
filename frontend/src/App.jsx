@@ -256,6 +256,7 @@ function AppRoutes() {
   const showChrome = user && !['/home', '/privacy'].includes(pathname);
   return (
     <ErrorBoundary>
+      <div className={showChrome && pathname === "/coach" ? "coach-page" : undefined}>
       {showChrome && <TopAppBar />}
       <div className={showChrome ? `app-container${pathname === '/coach' ? ' app-container--coach' : ''}` : undefined}>
         <Routes>
@@ -274,6 +275,7 @@ function AppRoutes() {
       </div>
       {showChrome && <FAB />}
       {showChrome && <BottomNavBar />}
+      </div>
     </ErrorBoundary>
   );
 }
