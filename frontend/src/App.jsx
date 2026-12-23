@@ -9,6 +9,7 @@ import Profile from './pages/Profile';
 import AICoach from './pages/AICoach';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
+import { PublicHome, PrivacyPolicy } from './pages/PublicPages';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DateProvider, useDate } from './context/DateContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -249,30 +250,31 @@ function PrivateRoute({ children }) {
   return user ? children : <Navigate to="/login" />;
 }
 
-function AppContent() {
-  const { user } = useAuth();
-  
+function AppRoutes() {
+  const { user, loading } = useAuth();
+  const { pathname } = useLocation();
+  const showChrome = user && !['/home', '/privacy'].includes(pathname);
   return (
-    <Router>
-      <ErrorBoundary>
-        {user && <TopAppBar />}
-        <div className={user ? "app-container" : ""}>
-          <Routes>
-            <Route path="/login" element={user ? <Navigate to="/" /> : <Login />} />
-            <Route path="/signup" element={user ? <Navigate to="/" /> : <Signup />} />
-            <Route path="/" element={<PrivateRoute><Dashboard /></PrivateRoute>} />
-            <Route path="/food" element={<PrivateRoute><Food /></PrivateRoute>} />
-            <Route path="/workout" element={<PrivateRoute><Workout /></PrivateRoute>} />
-            <Route path="/workout/session" element={<PrivateRoute><WorkoutSession /></PrivateRoute>} />
-            <Route path="/progress" element={<PrivateRoute><Progress /></PrivateRoute>} />
-            <Route path="/coach" element={<PrivateRoute><AICoach /></PrivateRoute>} />
-            <Route path="/profile" element={<PrivateRoute><div style={{ paddingBottom: '2rem' }}><Profile /></div></PrivateRoute>} />
-          </Routes>
-        </div>
-        {user && <FAB />}
-        {user && <BottomNavBar />}
-      </ErrorBoundary>
-    </Router>
+    <ErrorBoundary>
+      {showChrome && <TopAppBar />}
+      <div className={showChrome ? `app-container${pathname === '/coach' ? ' app-container--coach' : ''}` : undefined}>
+        <Routes>
+          <Route path="/login" element={user ? <Navigate to="/" /> : <Login />} />
+          <Route path="/signup" element={user ? <Navigate to="/" /> : <Signup />} />
+          <Route path="/" element={loading ? <div role="status">Loading Macros…</div> : user ? <Dashboard /> : <PublicHome />} />
+          <Route path="/home" element={<PublicHome />} />
+          <Route path="/privacy" element={<PrivacyPolicy />} />
+          <Route path="/food" element={<PrivateRoute><Food /></PrivateRoute>} />
+          <Route path="/workout" element={<PrivateRoute><Workout /></PrivateRoute>} />
+          <Route path="/workout/session" element={<PrivateRoute><WorkoutSession /></PrivateRoute>} />
+          <Route path="/progress" element={<PrivateRoute><Progress /></PrivateRoute>} />
+          <Route path="/coach" element={<PrivateRoute><AICoach /></PrivateRoute>} />
+          <Route path="/profile" element={<PrivateRoute><div style={{ paddingBottom: '2rem' }}><Profile /></div></PrivateRoute>} />
+        </Routes>
+      </div>
+      {showChrome && <FAB />}
+      {showChrome && <BottomNavBar />}
+    </ErrorBoundary>
   );
 }
 
@@ -280,7 +282,7 @@ function App() {
   return (
     <AuthProvider>
       <DateProvider>
-        <AppContent />
+        <Router><AppRoutes /></Router>
       </DateProvider>
     </AuthProvider>
   );

@@ -2,6 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { aiService } from '../services/macroService';
 import { coachHistory } from '../services/coachHistory';
+import './AICoach.css';
+
+const NARROW_COACH = '(max-width: 720px)';
 
 const QUICK_REPLIES = [
   { label: 'Adjust my calories', icon: 'tune' },
@@ -159,12 +162,37 @@ export default function AICoach() {
   const [historyError, setHistoryError] = useState('');
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_COACH).matches);
+  const [historyOpen, setHistoryOpen] = useState(!narrow);
+  const historyToggleRef = useRef(null);
+  const historyCloseRef = useRef(null);
+  const restoreHistoryFocus = useRef(false);
   const bottomRef = useRef(null);
   const sending = useRef(false);
 
   const now = () => new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
 
   useEffect(() => { void aiService.warmup(); }, []);
+
+  const closeHistory = () => {
+    restoreHistoryFocus.current = true;
+    setHistoryOpen(false);
+  };
+
+  useEffect(() => {
+    const media = window.matchMedia(NARROW_COACH);
+    const sync = event => setNarrow(event.matches);
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+
+  useEffect(() => {
+    if (historyOpen && narrow) historyCloseRef.current?.focus();
+    if (!historyOpen && restoreHistoryFocus.current) {
+      historyToggleRef.current?.focus();
+      restoreHistoryFocus.current = false;
+    }
+  }, [historyOpen, narrow]);
 
   useEffect(() => {
     let active = true;
@@ -188,6 +216,8 @@ export default function AICoach() {
   }, [user.id]);
 
   const selectConversation = async (id) => {
+    if (sending.current || historyBusy) return;
+    if (narrow) closeHistory();
     setHistoryBusy(true);
     setHistoryError('');
     try {
@@ -256,148 +286,167 @@ export default function AICoach() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', position: 'relative' }}>
-
-      <div className="flex gap-2 mb-3 items-center">
-        <label htmlFor="coach-conversation" className="text-sm font-semibold">History</label>
-        <select id="coach-conversation" value={conversationId}
-          disabled={loading || historyBusy}
-          onChange={e => void selectConversation(e.target.value)}
-          className="min-w-0 flex-1 p-2 rounded-lg bg-white">
-          <option value="">New conversation</option>
-          {conversations.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-        </select>
-        <button className="btn-primary" disabled={loading || historyBusy}
-          onClick={() => void selectConversation('')}>New chat</button>
-      </div>
-      {historyError && <p role="alert">{historyError}</p>}
-      {historyBusy && <p role="status">Loading chat history…</p>}
-      {/* Chat messages */}
-      <div style={{
-        flex: 1,
-        overflowY: 'auto',
-        paddingBottom: '8rem',
-      }}>
-        {!historyBusy && !messages.length && <ChatMessage message={{
-          role: 'assistant', text: `Hi ${user?.name?.split(' ')[0] || 'there'}! What would you like help with today?`, time: now(),
-        }} />}
-        {messages.map(msg => <ChatMessage key={msg.id} message={msg} />)}
-
-        {/* Typing indicator */}
-        {loading && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
-            <div style={{
-              width: '2rem', height: '2rem',
-              borderRadius: '50%',
-              background: 'linear-gradient(135deg, var(--primary), var(--primary-container))',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-            }}>
-              <span className="material-symbols-outlined" style={{ fontSize: '1rem', color: 'white' }}>psychology</span>
-            </div>
-            <div style={{
-              padding: '0.75rem 1rem',
-              borderRadius: '1.25rem 1.25rem 1.25rem 0.25rem',
-              background: 'rgba(255,255,255,0.85)',
-              boxShadow: '0 2px 12px rgba(65,0,7,0.08)',
-              display: 'flex', gap: '0.3rem', alignItems: 'center',
-            }}>
-              {[0, 0.2, 0.4].map((delay, i) => (
-                <div key={i} style={{
-                  width: '0.45rem', height: '0.45rem', borderRadius: '50%',
-                  background: 'var(--primary)', opacity: 0.6,
-                  animation: `pulse 1.2s ease-in-out ${delay}s infinite`,
-                }} />
-              ))}
-            </div>
-          </div>
-        )}
-        <div ref={bottomRef} />
-      </div>
-
-      {/* Quick replies + input — fixed at bottom */}
-      <div style={{
-        position: 'fixed', bottom: '5rem', left: 0, right: 0,
-        background: 'rgba(255,248,249,0.9)',
-        backdropFilter: 'blur(24px)',
-        WebkitBackdropFilter: 'blur(24px)',
-        borderTop: '1px solid rgba(255,255,255,0.4)',
-        padding: '0.75rem 1rem 0.5rem',
-        zIndex: 30,
-      }}>
-        {/* Quick replies */}
-        <div style={{ display: 'flex', gap: '0.5rem', overflowX: 'auto', paddingBottom: '0.5rem' }}>
-          {QUICK_REPLIES.map(r => (
-            <button
-              key={r.label}
-              onClick={() => sendMessage(r.label)}
-              style={{
-                flex: '0 0 auto',
-                display: 'flex', alignItems: 'center', gap: '0.35rem',
-                background: 'rgba(183,16,42,0.07)',
-                border: 'none', borderRadius: '9999px',
-                padding: '0.5rem 0.875rem',
-                cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600,
-                color: 'var(--primary)', whiteSpace: 'nowrap',
-                transition: 'background 0.15s',
-              }}
-            >
-              <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>{r.icon}</span>
-              {r.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Message input row */}
-        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end', marginTop: '0.25rem' }}>
-          <div style={{ flex: 1, position: 'relative' }}>
-            <input
-              type="text"
-              value={input}
-              placeholder="Message AI Coach..."
-              onChange={e => setInput(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && !e.shiftKey && sendMessage(input)}
-              style={{
-                width: '100%',
-                padding: '0.875rem 3rem 0.875rem 1rem',
-                border: '1.5px solid rgba(183,16,42,0.15)',
-                borderRadius: '9999px',
-                background: 'rgba(255,255,255,0.85)',
-                backdropFilter: 'blur(12px)',
-                fontSize: '0.9rem',
-                outline: 'none',
-                color: '#1d1b1c',
-                boxSizing: 'border-box',
-              }}
-            />
-            {/* Mic icon */}
-            <span className="material-symbols-outlined" style={{
-              position: 'absolute', right: '1rem', top: '50%', transform: 'translateY(-50%)',
-              color: '#a1a1aa', fontSize: '1.25rem', cursor: 'pointer',
-            }}>mic</span>
-          </div>
-
-          {/* Send button */}
-          <button
-            onClick={() => sendMessage(input)}
-            disabled={!input.trim() || loading || historyBusy || Boolean(historyError)}
-            style={{
-              width: '3rem', height: '3rem', minWidth: '3rem',
-              borderRadius: '50%', border: 'none', cursor: 'pointer',
-              background: input.trim() && !loading
-                ? 'linear-gradient(135deg, var(--primary), var(--primary-container))'
-                : 'rgba(183,16,42,0.1)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              transition: 'all 0.2s ease',
-              boxShadow: input.trim() ? '0 4px 16px rgba(183,16,42,0.3)' : 'none',
-            }}
-          >
-            <span className="material-symbols-outlined" style={{
-              color: input.trim() && !loading ? 'white' : 'var(--primary)',
-              fontSize: '1.25rem',
-            }}>send</span>
+    <div className="coach-layout" onKeyDown={event => {
+      if (historyOpen && event.key === 'Escape') closeHistory();
+    }}>
+      {historyOpen && <div className="coach-backdrop" aria-hidden="true" onClick={closeHistory} />}
+      <aside id="coach-history" className="coach-history" hidden={!historyOpen} aria-labelledby="coach-history-title">
+        <div className="coach-history-heading">
+          <h2 id="coach-history-title">Chat history</h2>
+          <button type="button" className="coach-icon-button" ref={historyCloseRef} onClick={closeHistory}
+            aria-label="Close chat history" title="Close chat history">
+            <span className="material-symbols-outlined" aria-hidden="true">left_panel_close</span>
           </button>
         </div>
-      </div>
+        <button type="button" className="coach-new-chat" disabled={loading || historyBusy}
+          onClick={() => void selectConversation('')}>
+          <span className="material-symbols-outlined" aria-hidden="true">edit_square</span>New chat
+        </button>
+        <div className="coach-history-scroll">
+          {conversations.length > 0 && (
+            <ul className="coach-conversations">
+              {conversations.map(item => (
+                <li key={item.id}>
+                  <button type="button" aria-current={item.id === conversationId ? 'true' : undefined}
+                    title={item.title} disabled={loading || historyBusy}
+                    onClick={() => void selectConversation(item.id)}>
+                    <span className="material-symbols-outlined" aria-hidden="true">chat_bubble</span>
+                    <span>{item.title}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!historyBusy && !historyError && !conversations.length && <p>Saved chats will appear here.</p>}
+        </div>
+      </aside>
+      <section className="coach-thread" aria-label="AI Coach conversation" inert={narrow && historyOpen}>
+        <header className="coach-thread-heading">
+          <button type="button" className="coach-icon-button" ref={historyToggleRef} aria-controls="coach-history"
+            aria-expanded={historyOpen} aria-label={historyOpen ? 'Close history sidebar' : 'Open chat history'}
+            title={historyOpen ? 'Close history sidebar' : 'Open chat history'} onClick={historyOpen ? closeHistory : () => setHistoryOpen(true)}>
+            <span className="material-symbols-outlined" aria-hidden="true">left_panel_open</span>
+          </button>
+          <h2>AI Coach</h2>
+        </header>
+        {historyError && <p role="alert">{historyError}</p>}
+        {historyBusy && <p role="status">Loading chat history…</p>}
+        {/* Chat messages */}
+        <div className="coach-messages">
+          {!historyBusy && !messages.length && <ChatMessage message={{
+            role: 'assistant', text: `Hi ${user?.name?.split(' ')[0] || 'there'}! What would you like help with today?`, time: now(),
+          }} />}
+          {messages.map(msg => <ChatMessage key={msg.id} message={msg} />)}
+
+          {/* Typing indicator */}
+          {loading && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
+              <div style={{
+                width: '2rem', height: '2rem',
+                borderRadius: '50%',
+                background: 'linear-gradient(135deg, var(--primary), var(--primary-container))',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+              }}>
+                <span className="material-symbols-outlined" style={{ fontSize: '1rem', color: 'white' }}>psychology</span>
+              </div>
+              <div style={{
+                padding: '0.75rem 1rem',
+                borderRadius: '1.25rem 1.25rem 1.25rem 0.25rem',
+                background: 'rgba(255,255,255,0.85)',
+                boxShadow: '0 2px 12px rgba(65,0,7,0.08)',
+                display: 'flex', gap: '0.3rem', alignItems: 'center',
+              }}>
+                {[0, 0.2, 0.4].map((delay, i) => (
+                  <div key={i} style={{
+                    width: '0.45rem', height: '0.45rem', borderRadius: '50%',
+                    background: 'var(--primary)', opacity: 0.6,
+                    animation: `pulse 1.2s ease-in-out ${delay}s infinite`,
+                  }} />
+                ))}
+              </div>
+            </div>
+          )}
+          <div ref={bottomRef} />
+        </div>
+
+        <div className="coach-composer">
+          {/* Quick replies */}
+          <div style={{ display: 'flex', gap: '0.5rem', overflowX: 'auto', paddingBottom: '0.5rem' }}>
+            {QUICK_REPLIES.map(r => (
+              <button
+                key={r.label}
+                onClick={() => sendMessage(r.label)}
+                disabled={loading || historyBusy || Boolean(historyError)}
+                style={{
+                  flex: '0 0 auto',
+                  display: 'flex', alignItems: 'center', gap: '0.35rem',
+                  background: 'rgba(183,16,42,0.07)',
+                  border: 'none', borderRadius: '9999px',
+                  padding: '0.5rem 0.875rem',
+                  cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600,
+                  color: 'var(--primary)', whiteSpace: 'nowrap',
+                  transition: 'background 0.15s',
+                }}
+              >
+                <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>{r.icon}</span>
+                {r.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Message input row */}
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end', marginTop: '0.25rem' }}>
+            <div style={{ flex: 1, position: 'relative' }}>
+              <input
+                type="text"
+                value={input}
+                placeholder="Message AI Coach..."
+                onChange={e => setInput(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && !e.shiftKey && sendMessage(input)}
+                style={{
+                  width: '100%',
+                  padding: '0.875rem 3rem 0.875rem 1rem',
+                  border: '1.5px solid rgba(183,16,42,0.15)',
+                  borderRadius: '9999px',
+                  background: 'rgba(255,255,255,0.85)',
+                  backdropFilter: 'blur(12px)',
+                  fontSize: '0.9rem',
+                  outline: 'none',
+                  color: '#1d1b1c',
+                  boxSizing: 'border-box',
+                }}
+              />
+              {/* Mic icon */}
+              <span className="material-symbols-outlined" style={{
+                position: 'absolute', right: '1rem', top: '50%', transform: 'translateY(-50%)',
+                color: '#a1a1aa', fontSize: '1.25rem', cursor: 'pointer',
+              }}>mic</span>
+            </div>
+
+            {/* Send button */}
+            <button
+              aria-label="Send message"
+              onClick={() => sendMessage(input)}
+              disabled={!input.trim() || loading || historyBusy || Boolean(historyError)}
+              style={{
+                width: '3rem', height: '3rem', minWidth: '3rem',
+                borderRadius: '50%', border: 'none', cursor: 'pointer',
+                background: input.trim() && !loading
+                  ? 'linear-gradient(135deg, var(--primary), var(--primary-container))'
+                  : 'rgba(183,16,42,0.1)',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                transition: 'all 0.2s ease',
+                boxShadow: input.trim() ? '0 4px 16px rgba(183,16,42,0.3)' : 'none',
+              }}
+            >
+              <span className="material-symbols-outlined" style={{
+                color: input.trim() && !loading ? 'white' : 'var(--primary)',
+                fontSize: '1.25rem',
+              }}>send</span>
+            </button>
+          </div>
+        </div>
+      </section>
 
       {/* Keyframe for typing dots */}
       <style>{`

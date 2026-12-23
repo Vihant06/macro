@@ -1,0 +1,51 @@
+.public-site {
+  max-width: 1120px;
+  min-height: 100dvh;
+  margin: auto;
+  padding: 0 clamp(1rem, 5vw, 3rem);
+  display: flex;
+  flex-direction: column;
+}
+
+.public-site > main { flex: 1; }
+.public-nav, .public-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 1.2rem;
+  font-weight: 600;
+}
+.public-nav a, .public-footer a, .public-policy a { color: var(--primary); }
+.public-brand { display: inline-flex; align-items: center; gap: .55rem; font: 800 1.35rem Manrope, sans-serif; text-decoration: none; }
+.public-brand img { border-radius: .65rem; }
+.public-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2rem;
+  margin-block: 2rem 1.25rem;
+  padding: clamp(1.5rem, 7vw, 5rem);
+  border-radius: 1.7rem;
+  background: linear-gradient(125deg, #fff 12%, #f7d6db 100%);
+  border: 1px solid #fff;
+}
+.public-hero h1, .public-policy h1 { font: 800 clamp(2.2rem, 6vw, 4.5rem)/1.05 Manrope, sans-serif; letter-spacing: -.055em; }
+.public-hero p { max-width: 36ch; margin: 1.15rem 0 1.5rem; color: #555057; line-height: 1.6; }
+.public-hero img { max-width: min(20vw, 192px); height: auto; border-radius: 24%; box-shadow: 0 14px 42px #8c253442; }
+.public-action { display: inline-block; padding: .75rem 1.2rem; border-radius: 999px; background: var(--primary); color: white; font-weight: 700; text-decoration: none; }
+.public-features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; margin-bottom: 2rem; }
+.public-features article { padding: 1.25rem; border: 1px solid #f0dfe1; border-radius: 1.1rem; background: #fff9; }
+.public-features .material-symbols-outlined { color: var(--primary); }
+.public-features h2 { margin: .55rem 0 .35rem; font: 750 1.05rem Manrope, sans-serif; }
+.public-features p, .public-policy p { color: #555057; line-height: 1.65; }
+.public-footer { border-top: 1px solid #eadadd; margin-top: 1.5rem; font-size: .9rem; }
+.public-policy { max-width: 72ch; padding-block: clamp(1.5rem, 5vw, 3.5rem); }
+.public-policy h2 { margin-top: 1.8rem; font: 750 1.2rem Manrope, sans-serif; }
+.public-policy p { margin-top: .65rem; }
+
+@media (max-width: 600px) {
+  .public-hero { grid-template-columns: 1fr; gap: 1rem; margin-top: .75rem; }
+  .public-hero img { max-width: 72px; grid-row: 1; }
+  .public-features { grid-template-columns: 1fr; }
+}
