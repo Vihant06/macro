@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import GoogleSignIn from '../components/GoogleSignIn';
 import { useNavigate, Link } from 'react-router-dom';
 
 function getLoginError(error, fallback) {
@@ -107,30 +108,7 @@ export default function Login() {
             <div style={{ flex: 1, height: '1px', background: 'var(--outline-variant)' }}></div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <button 
-              type="button" 
-              onClick={handleGoogleLogin}
-              className="btn-primary" 
-              disabled={loading} 
-              style={{ 
-                padding: '1rem', 
-                width: '100%', 
-                opacity: loading ? 0.7 : 1, 
-                display: 'flex', 
-                alignItems: 'center', 
-                justifyContent: 'center', 
-                gap: '0.5rem', 
-                background: 'rgba(255,255,255,0.8)', 
-                color: '#18181b',
-                boxShadow: '0 2px 8px rgba(0,0,0,0.05)',
-                border: '1px solid var(--outline-variant)'
-              }}
-            >
-              <img src="https://www.svgrepo.com/show/475656/google-color.svg" alt="Google" style={{width: 20, height: 20}} />
-              <span className="font-inter font-semibold" style={{ fontSize: '0.9375rem' }}>Continue with Google</span>
-            </button>
-          </div>
+          <GoogleSignIn loading={loading} onContinue={handleGoogleLogin} />
         </form>
       </div>
       

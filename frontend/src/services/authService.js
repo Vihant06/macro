@@ -28,11 +28,21 @@ export const authService = {
     if (!(await settings.json()).external?.google) {
       throw new Error('Google sign-in is not set up for Macros yet. Use your email to sign in.');
     }
-    const { error } = await supabase.auth.signInWithOAuth({
+    const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: window.location.origin },
+      options: { redirectTo: window.location.origin, skipBrowserRedirect: true },
     });
     if (error) throw error;
+
+    const address = new URL(data.url);
+    const projectOrigin = new URL(import.meta.env.VITE_SUPABASE_URL).origin;
+    if (address.protocol !== 'https:' || address.origin !== projectOrigin ||
+        address.pathname !== '/auth/v1/authorize' ||
+        address.searchParams.get('provider') !== 'google' ||
+        address.searchParams.get('redirect_to') !== window.location.origin) {
+      throw new Error('Macros could not verify the Google sign-in address. You can sign in with email.');
+    }
+    window.location.assign(address.href);
   },
 
   async logout() {
